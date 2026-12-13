@@ -1,0 +1,16 @@
+10:04:42 PM	Notice	Execution started
+10:05:02 PM	Info	=== SETUP XONG ===
+10:05:02 PM	Info	MÃ BÍ MẬT của "Tùng": 7f84422e393145409bc14078cebe84bc293b2353
+10:05:02 PM	Info	MÃ BÍ MẬT của "Hà": ef2e5fe010ba4048b661079c027f2777365c6a3c
+10:05:02 PM	Info	Mã chỉ hiện một lần. Link riêng = địa chỉ trang web + #k= + mã. Xem HUONG_DAN.md.
+10:05:00 PM	Notice	Execution completed
+
+Tùng: https://luhatu.github.io/chi-tieu-gia-dinh/index.html#k=7f84422e393145409bc14078cebe84bc293b2353
+Hà:   https://luhatu.github.io/chi-tieu-gia-dinh/index.html#k=ef2e5fe010ba4048b661079c027f2777365c6a3c
+
+Deployment ID
+AKfycbx5aWR0uMysci3wVi0OZFuX8sUU9YKxCcgyOhPf7txKCfc_CV3AewCWzX1gHEeQGGIgdw
+
+URL
+https://script.google.com/macros/s/AKfycbx5aWR0uMysci3wVi0OZFuX8sUU9YKxCcgyOhPf7txKCfc_CV3AewCWzX1gHEeQGGIgdw/exec
+https://script.google.com/macros/s/AKfycbx5aWR0uMysci3wVi0OZFuX8sUU9YKxCcgyOhPf7txKCfc_CV3AewCWzX1gHEeQGGIgdw/exec

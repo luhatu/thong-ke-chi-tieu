@@ -1,0 +1,354 @@
+import {
+  Account,
+  BootData,
+  Category,
+  Checkpoint,
+  QueueItem,
+  Transaction,
+} from '../types';
+import { ACC_TYPE_META, CAT_PALETTE, r1, r2, vnDay } from './format';
+
+export const tt = (r: { thu_tu: number | null }) =>
+  r.thu_tu === null || r.thu_tu === undefined ? 1e6 : r.thu_tu;
+
+export const byTT = <T extends { thu_tu: number | null }>(a: T, b: T) =>
+  tt(a) - tt(b);
+
+export const accById = (D: BootData, id: string) =>
+  D.tk.find((a) => a.id === id);
+
+export const dmById = (D: BootData, id: string) =>
+  D.dm.find((d) => d.id === id);
+
+export const uname = (D: BootData, id: string) =>
+  D.users.find((u) => u.id === id)?.ten || '?';
+
+export const others = (D: BootData) =>
+  D.users.filter((u) => u.id !== D.me.id && u.trang_thai === 'hoat_dong');
+
+export const mainsTk = (D: BootData) =>
+  D.tk.filter((a) => !a.parent_id).sort(byTT);
+
+export function myAccs(D: BootData, all = false): Account[] {
+  const out: Account[] = [];
+  mainsTk(D).forEach((m) =>
+    D.tk
+      .filter((a) => a.parent_id === m.id && (all || a.trang_thai === 'mo'))
+      .sort(byTT)
+      .forEach((a) => out.push(a))
+  );
+  return out;
+}
+
+export const loaiIdx = (m?: Account | null) => {
+  if (!m) return 0;
+  if (m.phia === 'no') return 3;
+  if (m.chenh_lech_mac_dinh === 'lai_tiet_kiem') return 1;
+  if (m.chenh_lech_mac_dinh === 'dinh_gia_lai') return 2;
+  return 0;
+};
+
+export const accColor = (D: BootData, a?: Account | null) => {
+  if (!a) return '#64748B';
+  const main = a.parent_id ? accById(D, a.parent_id) : a;
+  return ACC_TYPE_META[loaiIdx(main)].color;
+};
+
+export const catColor = (D: BootData, id: string) => {
+  const d = dmById(D, id);
+  if (!d || d.he_thong) return '#64748B';
+  const top = d.parent_id ? dmById(D, d.parent_id) : d;
+  return CAT_PALETTE[((top?.mau ?? 0) % 8 + 8) % 8];
+};
+
+export const grpName = (D: BootData, a?: Account | null) => {
+  const m = a && a.parent_id ? accById(D, a.parent_id) : null;
+  return m ? m.ten : '';
+};
+
+export const accName = (D: BootData, a?: Account | null) => {
+  if (!a) return '?';
+  const dup = D.tk.some(
+    (x) =>
+      x.id !== a.id &&
+      x.parent_id &&
+      x.ten.trim().toLowerCase() === a.ten.trim().toLowerCase()
+  );
+  return dup ? grpName(D, a) + ' › ' + a.ten : a.ten;
+};
+
+export const catLabel = (D: BootData, id: string) => {
+  const d = dmById(D, id);
+  if (!d) return '?';
+  const p = d.parent_id ? dmById(D, d.parent_id) : null;
+  return p ? p.ten + ' › ' + d.ten : d.ten;
+};
+
+export const topCats = (D: BootData, loai: 'chi' | 'thu') =>
+  D.dm
+    .filter((d) => d.loai === loai && !d.parent_id && !d.he_thong)
+    .sort(byTT);
+
+export function usdRate(D: BootData): number {
+  let best: { ngay: string; kvnd_moi_don_vi: number } | null = null;
+  for (const t of D.tg) {
+    if (t.tien_te === 'USD' && (!best || t.ngay >= best.ngay)) best = t;
+  }
+  return best ? best.kvnd_moi_don_vi : 0;
+}
+
+export const usedTk = (D: BootData, q: QueueItem[], id: string) =>
+  (D.dung?.tk || []).includes(id) ||
+  q.some(
+    (x) =>
+      x.p && (x.p.tai_khoan_id === id || x.p.tai_khoan_den_id === id)
+  );
+
+export const usedDm = (D: BootData, q: QueueItem[], id: string) =>
+  (D.dung?.dm || []).includes(id) ||
+  q.some((x) => x.p && x.p.danh_muc_id === id);
+
+export function viewGd(D: BootData, q: QueueItem[]): Transaction[] {
+  const rows = D.gd.slice();
+  const idx = new Map(rows.map((r, i) => [r.id, i]));
+  for (const it of q) {
+    const p = it.p;
+    if (it.a === 'tx.add') {
+      if (idx.has(p.id)) continue;
+      const acc = accById(D, p.tai_khoan_id);
+      const n = +p.so_tien;
+      const rate = acc && acc.tien_te === 'USD' ? usdRate(D) : 1;
+      idx.set(p.id, rows.length);
+      rows.push({
+        id: p.id,
+        ngay: p.ngay,
+        nguoi_id: D.me.id,
+        loai: p.loai,
+        tai_khoan_id: p.tai_khoan_id,
+        tai_khoan_den_id: p.tai_khoan_den_id || '',
+        danh_muc_id: p.danh_muc_id || '',
+        so_tien_nguyen_te: n,
+        so_tien_kvnd: r1(n * rate),
+        so_tien_den: p.so_tien_den || null,
+        ghi_chu: p.ghi_chu || '',
+        trang_thai: 'ok',
+        la_dieu_chinh: 0,
+        doi_soat_id: p.doi_soat_id || '',
+        chuyen_id: '',
+        _p: true,
+      });
+    } else if (it.a === 'tx.edit') {
+      const i = idx.get(p.id);
+      if (i == null) continue;
+      const o = { ...rows[i], _p: true };
+      (['ngay', 'tai_khoan_id', 'tai_khoan_den_id', 'danh_muc_id', 'ghi_chu'] as const).forEach(
+        (k) => {
+          if (p[k] !== undefined) o[k] = p[k];
+        }
+      );
+      if (p.so_tien !== undefined) {
+        o.so_tien_nguyen_te = +p.so_tien;
+        const a = accById(D, o.tai_khoan_id);
+        o.so_tien_kvnd = r1(
+          +p.so_tien * (a && a.tien_te === 'USD' ? usdRate(D) : 1)
+        );
+      }
+      if (p.so_tien_den !== undefined) o.so_tien_den = p.so_tien_den;
+      rows[i] = o;
+    } else if (it.a === 'tx.del') {
+      const i = idx.get(p.id);
+      if (i != null) rows[i] = { ...rows[i], trang_thai: 'huy', _p: true };
+    }
+  }
+  return rows;
+}
+
+export const rnd = (a: Account, n: number) =>
+  a.tien_te === 'USD' ? r2(n) : r1(n);
+
+export const dispNat = (a: Account, nat: number) =>
+  a.phia === 'no' ? -nat : nat;
+
+export function inRange(t: Transaction, cp: Checkpoint): boolean {
+  return (
+    t.ngay < cp.ngay ||
+    (t.ngay === cp.ngay &&
+      (!!cp.eod ||
+        t.doi_soat_id === cp.id ||
+        (!t._p && (t.tao_luc || '') <= cp.chot_luc)))
+  );
+}
+
+export function tacDong(t: Transaction, accId: string): number {
+  const n = t.so_tien_nguyen_te || 0;
+  switch (t.loai) {
+    case 'thu':
+    case 'chuyen_den':
+    case 'chuyen_hoan':
+    case 'mo_dau':
+      return t.tai_khoan_id === accId ? n : 0;
+    case 'chi':
+    case 'chuyen_di':
+      return t.tai_khoan_id === accId ? -n : 0;
+    case 'chuyen':
+      return (
+        (t.tai_khoan_id === accId ? -n : 0) +
+        (t.tai_khoan_den_id === accId ? t.so_tien_den || 0 : 0)
+      );
+    default:
+      return 0;
+  }
+}
+
+export function viewCs(D: BootData, q: QueueItem[]): Checkpoint[] {
+  const m = new Map((D.cs || []).map((c) => [c.id, c]));
+  for (const it of q) {
+    if (it.a === 'cs.set') {
+      const p = it.p;
+      const a = accById(D, p.tai_khoan_id);
+      if (!a) continue;
+      m.set(p.id, {
+        id: p.id,
+        tai_khoan_id: p.tai_khoan_id,
+        ngay: p.ngay,
+        chot_luc: m.get(p.id)?.chot_luc || new Date(it.t).toISOString(),
+        so_nguyen_te: rnd(a, (a.phia === 'no' ? -1 : 1) * p.so_du),
+        ty_gia: a.tien_te === 'USD' ? usdRate(D) || 1 : 1,
+        _p: true,
+      });
+    } else if (it.a === 'cs.del') {
+      m.delete(it.p.id);
+    }
+  }
+  return [...m.values()].map((c) => ({
+    ...c,
+    eod: c.ngay < vnDay(c.chot_luc),
+  }));
+}
+
+export interface CheckpointRow {
+  a: Account;
+  cp: Checkpoint;
+  diff: number | null;
+  last: boolean;
+  first: boolean;
+}
+
+export interface PropRow {
+  a: Account;
+  last: Checkpoint;
+  mv: number;
+  nat: number;
+}
+
+export interface LedgerResult {
+  rows: CheckpointRow[];
+  props: PropRow[];
+  nones: { a: Account }[];
+  liveBalanceByAcc: Record<string, { co: boolean; nat: number; kvnd: number }>;
+}
+
+export function computeLedger(D: BootData, q: QueueItem[]): LedgerResult {
+  const uid = D.me.id;
+  const gd = viewGd(D, q).filter(
+    (t) => t.nguoi_id === uid && t.trang_thai === 'ok'
+  );
+  const cs = viewCs(D, q);
+  const rows: CheckpointRow[] = [];
+  const props: PropRow[] = [];
+  const nones: { a: Account }[] = [];
+  const liveBalanceByAcc: Record<string, { co: boolean; nat: number; kvnd: number }> = {};
+  const rate = usdRate(D) || 1;
+
+  const cmp = (a: Checkpoint, b: Checkpoint) =>
+    a.ngay < b.ngay
+      ? -1
+      : a.ngay > b.ngay
+      ? 1
+      : a.chot_luc < b.chot_luc
+      ? -1
+      : a.chot_luc > b.chot_luc
+      ? 1
+      : 0;
+
+  myAccs(D).forEach((a) => {
+    const cps = cs.filter((c) => c.tai_khoan_id === a.id).sort(cmp);
+    const mine = gd.filter(
+      (t) => t.tai_khoan_id === a.id || t.tai_khoan_den_id === a.id
+    );
+
+    if (!cps.length) {
+      nones.push({ a });
+      const md = mine.find((t) => t.loai === 'mo_dau');
+      if (md) {
+        let nat = 0;
+        mine.forEach((t) => {
+          nat += tacDong(t, a.id);
+        });
+        nat = rnd(a, nat);
+        liveBalanceByAcc[a.id] = {
+          co: true,
+          nat,
+          kvnd: r1(nat * (a.tien_te === 'USD' ? rate : 1)),
+        };
+      } else {
+        liveBalanceByAcc[a.id] = { co: false, nat: 0, kvnd: 0 };
+      }
+      return;
+    }
+
+    cps.forEach((cp, i) => {
+      let diff: number | null = null;
+      if (i > 0) {
+        const pv = cps[i - 1];
+        let sum = 0;
+        mine.forEach((t) => {
+          if (!inRange(t, pv) && inRange(t, cp)) sum += tacDong(t, a.id);
+        });
+        diff = rnd(a, cp.so_nguyen_te - (pv.so_nguyen_te + sum));
+      }
+      rows.push({
+        a,
+        cp,
+        diff,
+        last: i === cps.length - 1,
+        first: i === 0,
+      });
+    });
+
+    const last = cps[cps.length - 1];
+    let mv = 0;
+    mine.forEach((t) => {
+      if (!inRange(t, last)) mv += tacDong(t, a.id);
+    });
+    mv = rnd(a, mv);
+    const curNat = rnd(a, last.so_nguyen_te + mv);
+    liveBalanceByAcc[a.id] = {
+      co: true,
+      nat: curNat,
+      kvnd: r1(curNat * (a.tien_te === 'USD' ? rate : 1)),
+    };
+
+    if (mv !== 0) {
+      props.push({ a, last, mv, nat: curNat });
+    }
+  });
+
+  return { rows, props, nones, liveBalanceByAcc };
+}
+
+export const defAcc = (D: BootData) => {
+  const l = myAccs(D);
+  return (l.find((a) => a.phia === 'tai_san' && a.tien_te === 'VND') || l[0])?.id || '';
+};
+
+export const catOk = (D: BootData, id: string, loai: 'chi' | 'thu') => {
+  const d = dmById(D, id);
+  return !!d && d.loai === loai && !d.an && !d.he_thong;
+};
+
+export const needAmt2 = (D: BootData, from: string, to: string) => {
+  const a = accById(D, from);
+  const b = to && !to.startsWith('u:') ? accById(D, to) : null;
+  return !!(a && b && a.tien_te !== b.tien_te);
+};

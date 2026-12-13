@@ -1,0 +1,903 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowLeftRight,
+  Calendar,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { BootData, DraftPreset, Transaction } from '../types';
+import { dateShort, dong, fmt, numRaw, today } from '../lib/format';
+import {
+  accById,
+  accColor,
+  accName,
+  byTT,
+  catColor,
+  catLabel,
+  catOk,
+  defAcc,
+  dmById,
+  mainsTk,
+  myAccs,
+  needAmt2,
+  others,
+  topCats,
+  uname,
+  usdRate,
+} from '../lib/ledger';
+
+interface TransactionModalProps {
+  D: BootData;
+  isOpen: boolean;
+  editingTx: Transaction | null;
+  preset: DraftPreset | null;
+  lastUsed: Record<string, { acc?: string; dm?: string; to?: string }>;
+  onClose: () => void;
+  onSaveNew: (
+    mode: 'chi' | 'thu' | 'chuyen',
+    payload: {
+      ngay: string;
+      acc: string;
+      dm: string;
+      to: string;
+      amt: number;
+      amt2?: number;
+      note: string;
+      cs?: string;
+    }
+  ) => void;
+  onSaveEdit: (tx: Transaction, patch: Record<string, any>) => void;
+  onDeleteTx: (tx: Transaction) => void;
+  onCancelInternalTransfer: (cnId: string) => void;
+}
+
+type PickerTarget = 'acc' | 'dm' | 'to' | null;
+
+export const TransactionModal: React.FC<TransactionModalProps> = ({
+  D,
+  isOpen,
+  editingTx,
+  preset,
+  lastUsed,
+  onClose,
+  onSaveNew,
+  onSaveEdit,
+  onDeleteTx,
+  onCancelInternalTransfer,
+}) => {
+  const [mode, setMode] = useState<'chi' | 'thu' | 'chuyen'>('chi');
+  const [ngay, setNgay] = useState(today());
+  const [amt, setAmt] = useState('');
+  const [amt2, setAmt2] = useState('');
+  const [acc, setAcc] = useState('');
+  const [dm, setDm] = useState('');
+  const [to, setTo] = useState('');
+  const [note, setNote] = useState('');
+  const [picker, setPicker] = useState<PickerTarget>(null);
+  const [err, setErr] = useState('');
+
+  const openAccs = useMemo(() => myAccs(D, false), [D]);
+  const mainGroups = useMemo(() => mainsTk(D), [D]);
+  const otherUsers = useMemo(() => others(D), [D]);
+
+  const initDefaultsForMode = (
+    m: 'chi' | 'thu' | 'chuyen',
+    p?: DraftPreset | null
+  ) => {
+    const L = lastUsed[m] || {};
+    const defaultA = openAccs.some((a) => a.id === L.acc) ? L.acc! : defAcc(D);
+    const chosenAcc = p?.acc || defaultA;
+    setAcc(chosenAcc);
+
+    if (m === 'chuyen') {
+      const candidateTo = p?.to || L.to || '';
+      const validTo =
+        candidateTo &&
+        candidateTo !== chosenAcc &&
+        (candidateTo.startsWith('u:') ||
+          openAccs.some((a) => a.id === candidateTo))
+          ? candidateTo
+          : openAccs.find((a) => a.id !== chosenAcc)?.id || '';
+      setTo(validTo);
+      setDm('');
+    } else {
+      const tops = topCats(D, m);
+      const defDm =
+        (L.dm && catOk(D, L.dm, m) ? L.dm : '') ||
+        tops.find((d) => m === 'thu' && d.id === 'c_thu_luong')?.id ||
+        tops[0]?.id ||
+        '';
+      setDm(p?.dm || defDm);
+      setTo('');
+    }
+    setNgay(p?.ngay || today());
+    setAmt(p?.amt || '');
+    setAmt2(p?.amt2 || '');
+    setNote(p?.note || '');
+  };
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setErr('');
+    setPicker(null);
+
+    if (editingTx) {
+      const m =
+        editingTx.loai === 'thu'
+          ? 'thu'
+          : editingTx.loai === 'chuyen'
+          ? 'chuyen'
+          : 'chi';
+      setMode(m);
+      setNgay(editingTx.ngay);
+      setAmt(String(editingTx.so_tien_nguyen_te));
+      setAmt2(editingTx.so_tien_den != null ? String(editingTx.so_tien_den) : '');
+      setAcc(editingTx.tai_khoan_id);
+      setDm(editingTx.danh_muc_id);
+      setTo(editingTx.tai_khoan_den_id);
+      setNote(editingTx.ghi_chu || '');
+    } else {
+      const m = preset?.mode || 'chi';
+      setMode(m);
+      initDefaultsForMode(m, preset);
+    }
+  }, [isOpen, editingTx, preset]);
+
+  if (!isOpen) return null;
+
+  const isReadOnly =
+    !!editingTx &&
+    (editingTx.nguoi_id !== D.me.id ||
+      !['chi', 'thu', 'chuyen'].includes(editingTx.loai));
+
+  const isDeletableSystem =
+    !!editingTx &&
+    editingTx.nguoi_id === D.me.id &&
+    ['dinh_gia_lai', 'mo_dau'].includes(editingTx.loai);
+
+  const pendingCn =
+    editingTx?.chuyen_id
+      ? D.cn.find((c) => c.id === editingTx.chuyen_id)
+      : undefined;
+
+  const canCancelTransfer =
+    !!editingTx &&
+    editingTx.nguoi_id === D.me.id &&
+    editingTx.loai === 'chuyen_di' &&
+    pendingCn?.trang_thai === 'cho_xac_nhan';
+
+  const selectedAcc = accById(D, acc);
+  const selectedTo = to && !to.startsWith('u:') ? accById(D, to) : null;
+  const targetUser = to.startsWith('u:')
+    ? D.users.find((u) => u.id === to.slice(2))
+    : null;
+  const dualCurrency = mode === 'chuyen' && needAmt2(D, acc, to);
+  const unit = selectedAcc?.tien_te === 'USD' ? 'USD' : 'k';
+  const parsedAmt = numRaw(amt);
+  const rate = usdRate(D);
+
+  const shiftDate = (delta: number) => {
+    const p = ngay.split('-').map(Number);
+    const next = new Date(Date.UTC(p[0], p[1] - 1, p[2] + delta))
+      .toISOString()
+      .slice(0, 10);
+    if (next <= today() && next >= '2000-01-01') setNgay(next);
+  };
+
+  const handleModeSwitch = (m: 'chi' | 'thu' | 'chuyen') => {
+    if (editingTx) return;
+    setMode(m);
+    setPicker(null);
+    setErr('');
+    initDefaultsForMode(m, null);
+  };
+
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    setErr('');
+    if (!(parsedAmt > 0)) {
+      setErr('Vui lòng nhập số tiền lớn hơn 0.');
+      return;
+    }
+    if (!acc) {
+      setErr('Chưa có tài khoản. Vào mục Khác để tạo tài khoản.');
+      return;
+    }
+    if (mode === 'chuyen') {
+      if (!to) {
+        setErr('Vui lòng chọn tài khoản hoặc người nhận.');
+        return;
+      }
+      if (to === acc) {
+        setErr('Tài khoản nguồn và đích phải khác nhau.');
+        return;
+      }
+      if (to.startsWith('u:') && selectedAcc?.tien_te !== 'VND') {
+        setErr('Chuyển cho người kia chỉ hỗ trợ tài khoản VND.');
+        return;
+      }
+      let parsedAmt2: number | undefined;
+      if (dualCurrency) {
+        const n2 = numRaw(amt2);
+        if (!(n2 > 0)) {
+          setErr('Nhập số tiền nhận thực tế theo tiền tệ đích.');
+          return;
+        }
+        parsedAmt2 = n2;
+      }
+      if (editingTx) {
+        const patch: Record<string, any> = {};
+        if (parsedAmt !== editingTx.so_tien_nguyen_te) patch.so_tien = parsedAmt;
+        if (acc !== editingTx.tai_khoan_id) patch.tai_khoan_id = acc;
+        if (to !== editingTx.tai_khoan_den_id) patch.tai_khoan_den_id = to;
+        if (ngay !== editingTx.ngay) patch.ngay = ngay;
+        if (note.trim() !== (editingTx.ghi_chu || ''))
+          patch.ghi_chu = note.trim();
+        if (
+          dualCurrency &&
+          parsedAmt2 !== undefined &&
+          parsedAmt2 !== editingTx.so_tien_den
+        ) {
+          patch.so_tien_den = parsedAmt2;
+        }
+        onSaveEdit(editingTx, patch);
+      } else {
+        onSaveNew('chuyen', {
+          ngay,
+          acc,
+          dm: '',
+          to,
+          amt: parsedAmt,
+          amt2: parsedAmt2,
+          note: note.trim(),
+        });
+      }
+      return;
+    }
+
+    if (!dm) {
+      setErr('Chưa có danh mục. Vào mục Khác để tạo.');
+      return;
+    }
+
+    if (editingTx) {
+      const patch: Record<string, any> = {};
+      if (parsedAmt !== editingTx.so_tien_nguyen_te) patch.so_tien = parsedAmt;
+      if (acc !== editingTx.tai_khoan_id) patch.tai_khoan_id = acc;
+      if (dm !== editingTx.danh_muc_id) patch.danh_muc_id = dm;
+      if (ngay !== editingTx.ngay) patch.ngay = ngay;
+      if (note.trim() !== (editingTx.ghi_chu || '')) patch.ghi_chu = note.trim();
+      onSaveEdit(editingTx, patch);
+    } else {
+      onSaveNew(mode, {
+        ngay,
+        acc,
+        dm,
+        to: '',
+        amt: parsedAmt,
+        note: note.trim(),
+        cs: preset?.cs,
+      });
+    }
+  };
+
+  const accentBtn =
+    mode === 'chi'
+      ? 'bg-[#EF5350] hover:bg-[#E53935]'
+      : mode === 'thu'
+      ? 'bg-[#2563EB] hover:bg-[#1D4ED8]'
+      : 'bg-slate-800 hover:bg-slate-900 dark:bg-slate-200 dark:text-slate-900';
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs"
+      onClick={onClose}
+    >
+      <div
+        className="w-full sm:max-w-lg bg-white dark:bg-[#182026] rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Top Grab Handle & Header */}
+        <div className="sm:hidden flex justify-center pt-2.5 pb-1">
+          <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700" />
+        </div>
+        <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 dark:border-slate-800">
+          <h2 className="text-base font-bold text-slate-900 dark:text-white">
+            {isReadOnly
+              ? 'Chi tiết giao dịch'
+              : editingTx
+              ? 'Sửa giao dịch'
+              : mode === 'chi'
+              ? 'Ghi chi tiêu'
+              : mode === 'thu'
+              ? 'Ghi thu nhập'
+              : 'Chuyển khoản'}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Đóng"
+            className="w-9 h-9 rounded-full flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Read-only view for other user / system transactions */}
+        {isReadOnly && editingTx ? (
+          <div className="p-5 space-y-4 overflow-y-auto">
+            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/70 border border-slate-100 dark:border-slate-800 space-y-2">
+              <div className="flex items-baseline justify-between">
+                <span className="text-xs font-medium text-slate-500">
+                  {dateShort(editingTx.ngay)} · {uname(D, editingTx.nguoi_id)}
+                </span>
+                <span
+                  className={`font-num text-xl font-bold ${
+                    editingTx.loai === 'chi' || editingTx.loai === 'chuyen_di'
+                      ? 'text-[#E53935]'
+                      : editingTx.loai === 'thu' ||
+                        editingTx.loai === 'chuyen_den' ||
+                        editingTx.loai === 'chuyen_hoan'
+                      ? 'text-[#2563EB]'
+                      : 'text-slate-800 dark:text-slate-100'
+                  }`}
+                >
+                  {fmt(editingTx.so_tien_nguyen_te)}{' '}
+                  {accById(D, editingTx.tai_khoan_id)?.tien_te === 'USD'
+                    ? 'USD'
+                    : 'k'}
+                </span>
+              </div>
+              <div className="text-sm font-semibold text-slate-900 dark:text-white">
+                {editingTx.danh_muc_id
+                  ? catLabel(D, editingTx.danh_muc_id)
+                  : editingTx.loai === 'mo_dau'
+                  ? 'Số dư mở đầu'
+                  : editingTx.loai === 'dinh_gia_lai'
+                  ? 'Định giá lại'
+                  : editingTx.loai === 'chuyen_di'
+                  ? `Chuyển cho ${
+                      pendingCn ? uname(D, pendingCn.den_nguoi_id) : '?'
+                    }`
+                  : editingTx.loai === 'chuyen_den'
+                  ? `Nhận từ ${
+                      pendingCn ? uname(D, pendingCn.tu_nguoi_id) : '?'
+                    }`
+                  : 'Hoàn lại tiền chuyển'}
+              </div>
+              <div className="text-xs text-slate-500">
+                Tài khoản: {accName(D, accById(D, editingTx.tai_khoan_id))}
+                {editingTx.ghi_chu ? ` · ${editingTx.ghi_chu}` : ''}
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-slate-100 dark:bg-slate-800/70 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              {editingTx.nguoi_id !== D.me.id
+                ? `Đây là giao dịch do ${uname(
+                    D,
+                    editingTx.nguoi_id
+                  )} ghi, bạn chỉ có quyền xem.`
+                : isDeletableSystem
+                ? 'Khoản mở đầu / định giá lại không sửa trực tiếp được, bạn chỉ có thể xóa.'
+                : 'Khoản chuyển giữa hai thành viên không sửa trực tiếp được.'}
+            </div>
+
+            <div className="flex gap-2.5 pt-2">
+              {canCancelTransfer && pendingCn && (
+                <button
+                  type="button"
+                  onClick={() => onCancelInternalTransfer(pendingCn.id)}
+                  className="flex-1 h-11 rounded-xl border border-red-300 dark:border-red-900 text-red-600 dark:text-red-400 font-semibold text-sm cursor-pointer"
+                >
+                  Hủy khoản chuyển
+                </button>
+              )}
+              {isDeletableSystem && (
+                <button
+                  type="button"
+                  onClick={() => onDeleteTx(editingTx)}
+                  className="flex-1 h-11 rounded-xl border border-red-300 dark:border-red-900 text-red-600 dark:text-red-400 font-semibold text-sm cursor-pointer"
+                >
+                  Xóa giao dịch
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                className="flex-1 h-11 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-semibold text-sm cursor-pointer"
+              >
+                Đóng
+              </button>
+            </div>
+          </div>
+        ) : (
+          <form onSubmit={handleSave} className="flex-1 flex flex-col min-h-0">
+            {/* Money Manager 3-type Tabs */}
+            <div className="px-4 pt-3 pb-2">
+              <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-900">
+                {(
+                  [
+                    ['thu', 'Thu nhập', 'text-[#2563EB] dark:text-[#60A5FA]'],
+                    ['chi', 'Chi tiêu', 'text-[#EF5350] dark:text-[#FF6B6B]'],
+                    [
+                      'chuyen',
+                      'Chuyển khoản',
+                      'text-slate-900 dark:text-white',
+                    ],
+                  ] as const
+                ).map(([m, label, activeText]) => {
+                  const active = mode === m;
+                  const disabled = !!editingTx && !active;
+                  return (
+                    <button
+                      key={m}
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => handleModeSwitch(m)}
+                      className={`h-9 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                        active
+                          ? `bg-white dark:bg-[#182026] shadow-xs ${activeText}`
+                          : 'text-slate-500 dark:text-slate-400'
+                      } ${disabled ? 'opacity-40 cursor-not-allowed' : ''}`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Scrollable Body */}
+            <div className="flex-1 overflow-y-auto px-4 py-2 space-y-3">
+              {/* Row 1: Date */}
+              <div className="flex items-center justify-between py-2 border-b border-slate-100 dark:border-slate-800">
+                <span className="text-xs font-medium text-slate-500 w-24 shrink-0">
+                  Ngày
+                </span>
+                <div className="flex items-center gap-1 flex-1 justify-end">
+                  <button
+                    type="button"
+                    onClick={() => shiftDate(-1)}
+                    aria-label="Ngày trước"
+                    className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <label className="relative flex items-center gap-1.5 px-2.5 h-8 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-800 dark:text-slate-200 cursor-pointer">
+                    <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                    <span>
+                      {ngay === today() ? `Hôm nay (${dateShort(ngay)})` : dateShort(ngay)}
+                    </span>
+                    <input
+                      type="date"
+                      max={today()}
+                      value={ngay}
+                      onChange={(e) => e.target.value && setNgay(e.target.value)}
+                      className="absolute inset-0 opacity-0 cursor-pointer"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => shiftDate(1)}
+                    disabled={ngay >= today()}
+                    aria-label="Ngày sau"
+                    className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Row 2: Amount */}
+              <div className="py-2 border-b border-slate-100 dark:border-slate-800">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-xs font-medium text-slate-500 w-24 shrink-0">
+                    Số tiền
+                  </span>
+                  <div className="flex items-baseline gap-1.5 flex-1 justify-end">
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      autoFocus={!editingTx}
+                      value={amt}
+                      onChange={(e) => setAmt(e.target.value)}
+                      placeholder="0"
+                      className={`font-num text-right text-2xl font-bold w-full bg-transparent focus:outline-none ${
+                        mode === 'chi'
+                          ? 'text-[#E53935] dark:text-[#FF6B6B]'
+                          : mode === 'thu'
+                          ? 'text-[#2563EB] dark:text-[#60A5FA]'
+                          : 'text-slate-900 dark:text-white'
+                      }`}
+                    />
+                    <span className="text-sm font-semibold text-slate-500 shrink-0">
+                      {unit}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between mt-1.5">
+                  <span className="text-[11px] text-slate-400">
+                    {isFinite(parsedAmt) && parsedAmt > 0
+                      ? unit === 'USD'
+                        ? rate > 0
+                          ? `≈ ${dong(parsedAmt * rate)}`
+                          : ''
+                        : `= ${dong(parsedAmt)}`
+                      : unit === 'k'
+                      ? 'Đơn vị nghìn đồng (vd: 50 = 50,000đ)'
+                      : 'Đơn vị USD'}
+                  </span>
+                  {!editingTx && unit === 'k' && (
+                    <div className="flex items-center gap-1">
+                      {[50, 100, 500].map((v) => (
+                        <button
+                          key={v}
+                          type="button"
+                          onClick={() => {
+                            const cur = numRaw(amt);
+                            setAmt(String((isFinite(cur) && cur > 0 ? cur : 0) + v));
+                          }}
+                          className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                        >
+                          +{v}k
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Row 3: Account (From) */}
+              <button
+                type="button"
+                onClick={() => setPicker(picker === 'acc' ? null : 'acc')}
+                className="w-full flex items-center justify-between py-2.5 border-b border-slate-100 dark:border-slate-800 text-left cursor-pointer"
+              >
+                <span className="text-xs font-medium text-slate-500 w-24 shrink-0">
+                  {mode === 'chuyen' ? 'Từ tài khoản' : 'Tài khoản'}
+                </span>
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    style={{ backgroundColor: accColor(D, selectedAcc) }}
+                  />
+                  <span className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                    {selectedAcc
+                      ? `${accName(D, selectedAcc)}${
+                          selectedAcc.tien_te === 'USD' ? ' (USD)' : ''
+                        }`
+                      : 'Chọn tài khoản'}
+                  </span>
+                </div>
+              </button>
+
+              {/* Inline Visual Picker for Account */}
+              {picker === 'acc' && (
+                <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 space-y-2.5">
+                  {mainGroups.map((grp) => {
+                    const kids = D.tk
+                      .filter(
+                        (a) =>
+                          a.parent_id === grp.id &&
+                          (a.trang_thai === 'mo' || a.id === acc)
+                      )
+                      .sort(byTT);
+                    if (!kids.length) return null;
+                    return (
+                      <div key={grp.id}>
+                        <div className="text-[11px] font-semibold text-slate-400 mb-1.5">
+                          {grp.ten}
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                          {kids.map((a) => {
+                            const active = a.id === acc;
+                            return (
+                              <button
+                                key={a.id}
+                                type="button"
+                                onClick={() => {
+                                  setAcc(a.id);
+                                  if (mode === 'chuyen' && to === a.id) {
+                                    const alt = openAccs.find(
+                                      (x) => x.id !== a.id
+                                    );
+                                    setTo(alt?.id || '');
+                                  }
+                                  setPicker(null);
+                                }}
+                                className={`h-10 px-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 border transition-all truncate cursor-pointer ${
+                                  active
+                                    ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
+                                    : 'bg-white dark:bg-[#182026] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                                }`}
+                              >
+                                <span
+                                  className="w-2 h-2 rounded-full shrink-0"
+                                  style={{ backgroundColor: accColor(D, a) }}
+                                />
+                                <span className="truncate">
+                                  {a.ten}
+                                  {a.tien_te === 'USD' ? ' ($)' : ''}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Row 4: Category (for chi/thu) OR Destination (for chuyen) */}
+              {mode === 'chuyen' ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setPicker(picker === 'to' ? null : 'to')}
+                    className="w-full flex items-center justify-between py-2.5 border-b border-slate-100 dark:border-slate-800 text-left cursor-pointer"
+                  >
+                    <span className="text-xs font-medium text-slate-500 w-24 shrink-0">
+                      Đến
+                    </span>
+                    <div className="flex items-center gap-2 min-w-0">
+                      <ArrowLeftRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <span className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                        {targetUser
+                          ? `Chuyển cho ${targetUser.ten}`
+                          : selectedTo
+                          ? `${accName(D, selectedTo)}${
+                              selectedTo.tien_te === 'USD' ? ' (USD)' : ''
+                            }`
+                          : 'Chọn đích đến'}
+                      </span>
+                    </div>
+                  </button>
+
+                  {picker === 'to' && (
+                    <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 space-y-2.5">
+                      {mainGroups.map((grp) => {
+                        const kids = D.tk
+                          .filter(
+                            (a) =>
+                              a.parent_id === grp.id &&
+                              a.id !== acc &&
+                              (a.trang_thai === 'mo' || a.id === to)
+                          )
+                          .sort(byTT);
+                        if (!kids.length) return null;
+                        return (
+                          <div key={grp.id}>
+                            <div className="text-[11px] font-semibold text-slate-400 mb-1.5">
+                              {grp.ten}
+                            </div>
+                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                              {kids.map((a) => {
+                                const active = a.id === to;
+                                return (
+                                  <button
+                                    key={a.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setTo(a.id);
+                                      setPicker(null);
+                                    }}
+                                    className={`h-10 px-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 border transition-all truncate cursor-pointer ${
+                                      active
+                                        ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
+                                        : 'bg-white dark:bg-[#182026] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                                    }`}
+                                  >
+                                    <span
+                                      className="w-2 h-2 rounded-full shrink-0"
+                                      style={{
+                                        backgroundColor: accColor(D, a),
+                                      }}
+                                    />
+                                    <span className="truncate">
+                                      {a.ten}
+                                      {a.tien_te === 'USD' ? ' ($)' : ''}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })}
+                      {!editingTx && otherUsers.length > 0 && (
+                        <div>
+                          <div className="text-[11px] font-semibold text-slate-400 mb-1.5">
+                            Thành viên gia đình (chỉ VND)
+                          </div>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            {otherUsers.map((u) => {
+                              const val = 'u:' + u.id;
+                              const active = to === val;
+                              return (
+                                <button
+                                  key={u.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setTo(val);
+                                    setPicker(null);
+                                  }}
+                                  className={`h-10 px-2.5 rounded-xl text-xs font-semibold flex items-center justify-center border transition-all cursor-pointer ${
+                                    active
+                                      ? 'bg-teal-700 text-white border-teal-700'
+                                      : 'bg-white dark:bg-[#182026] text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800'
+                                  }`}
+                                >
+                                  → {u.ten}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {dualCurrency && (
+                    <div className="flex items-center justify-between py-2 border-b border-slate-100 dark:border-slate-800">
+                      <span className="text-xs font-medium text-slate-500 w-24 shrink-0">
+                        Số tiền nhận
+                      </span>
+                      <div className="flex items-baseline gap-1.5 flex-1 justify-end">
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={amt2}
+                          onChange={(e) => setAmt2(e.target.value)}
+                          placeholder="0"
+                          className="font-num text-right text-lg font-bold w-full bg-transparent text-slate-900 dark:text-white focus:outline-none"
+                        />
+                        <span className="text-xs font-semibold text-slate-500">
+                          {selectedTo?.tien_te === 'USD' ? 'USD' : 'k'}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setPicker(picker === 'dm' ? null : 'dm')}
+                    className="w-full flex items-center justify-between py-2.5 border-b border-slate-100 dark:border-slate-800 text-left cursor-pointer"
+                  >
+                    <span className="text-xs font-medium text-slate-500 w-24 shrink-0">
+                      Danh mục
+                    </span>
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: catColor(D, dm) }}
+                      />
+                      <span className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                        {dm ? catLabel(D, dm) : 'Chọn danh mục'}
+                      </span>
+                    </div>
+                  </button>
+
+                  {picker === 'dm' && (
+                    <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 space-y-2.5">
+                      {topCats(D, mode).map((top) => {
+                        const subs = D.dm
+                          .filter(
+                            (d) =>
+                              d.parent_id === top.id && (!d.an || d.id === dm)
+                          )
+                          .sort(byTT);
+                        const showTop = !top.an || top.id === dm;
+                        if (!subs.length && !showTop) return null;
+                        const color = catColor(D, top.id);
+                        return (
+                          <div key={top.id}>
+                            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-400 mb-1.5">
+                              <span
+                                className="w-2 h-2 rounded-full"
+                                style={{ backgroundColor: color }}
+                              />
+                              <span>{top.ten}</span>
+                            </div>
+                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                              {showTop && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setDm(top.id);
+                                    setPicker(null);
+                                  }}
+                                  className={`h-10 px-2.5 rounded-xl text-xs font-semibold border truncate cursor-pointer ${
+                                    dm === top.id
+                                      ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
+                                      : 'bg-white dark:bg-[#182026] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                                  }`}
+                                >
+                                  {subs.length ? `${top.ten} (chung)` : top.ten}
+                                </button>
+                              )}
+                              {subs.map((sub) => (
+                                <button
+                                  key={sub.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setDm(sub.id);
+                                    setPicker(null);
+                                  }}
+                                  className={`h-10 px-2.5 rounded-xl text-xs font-semibold border truncate cursor-pointer ${
+                                    dm === sub.id
+                                      ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
+                                      : 'bg-white dark:bg-[#182026] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                                  }`}
+                                >
+                                  {sub.ten}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              )}
+
+              {/* Row 5: Note */}
+              <div className="flex items-center justify-between gap-3 py-2 border-b border-slate-100 dark:border-slate-800">
+                <span className="text-xs font-medium text-slate-500 w-24 shrink-0">
+                  Ghi chú
+                </span>
+                <input
+                  type="text"
+                  maxLength={200}
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  placeholder="Thêm ghi chú (tùy chọn)..."
+                  className="flex-1 text-right text-sm text-slate-900 dark:text-slate-100 bg-transparent focus:outline-none placeholder:text-slate-400"
+                />
+              </div>
+
+              {preset?.cs && (
+                <div className="text-xs text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 rounded-xl">
+                  Khoản này sẽ được gắn trực tiếp vào điểm chốt số dư để xử lý độ lệch.
+                </div>
+              )}
+
+              {err && (
+                <div className="text-xs font-medium text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 px-3 py-2 rounded-xl">
+                  {err}
+                </div>
+              )}
+            </div>
+
+            {/* Sticky Bottom Action Bar */}
+            <div className="p-4 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-[#182026] flex gap-2.5 pb-safe">
+              {editingTx && (
+                <button
+                  type="button"
+                  onClick={() => onDeleteTx(editingTx)}
+                  className="h-12 px-4 rounded-xl border border-red-200 dark:border-red-900/60 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 font-semibold text-sm flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  Hủy
+                </button>
+              )}
+              <button
+                type="submit"
+                className={`flex-1 h-12 rounded-xl text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-sm transition-transform active:scale-[0.99] cursor-pointer ${accentBtn}`}
+              >
+                <Check className="w-4 h-4" />
+                {editingTx ? 'Lưu thay đổi' : 'Lưu giao dịch'}
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+};

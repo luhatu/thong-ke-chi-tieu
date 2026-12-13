@@ -1,0 +1,6 @@
+{
+  "name": "Chi tiêu gia đình",
+  "description": "Ứng dụng quản lý chi tiêu gia đình theo phong cách Money Manager, đồng bộ Google Sheets và hỗ trợ ghi chép offline.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

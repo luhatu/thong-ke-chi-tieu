@@ -1,0 +1,521 @@
+import {
+  BcNetData,
+  BootData,
+  PatchPayload,
+  Transaction,
+} from '../types';
+import { nid, r1, r2, today } from './format';
+
+declare global {
+  interface Window {
+    CTGD?: { api?: string };
+  }
+}
+
+export const LS = {
+  get<T>(k: string, d: T): T {
+    try {
+      const v = localStorage.getItem(k);
+      return v == null ? d : (JSON.parse(v) as T);
+    } catch {
+      return d;
+    }
+  },
+  set(k: string, v: unknown) {
+    try {
+      localStorage.setItem(k, JSON.stringify(v));
+    } catch {
+      // ignore storage quota errors
+    }
+  },
+  raw(k: string): string | null {
+    try {
+      return localStorage.getItem(k);
+    } catch {
+      return null;
+    }
+  },
+  setRaw(k: string, v: string) {
+    try {
+      localStorage.setItem(k, v);
+    } catch {
+      // ignore
+    }
+  },
+  del(k: string) {
+    try {
+      localStorage.removeItem(k);
+    } catch {
+      // ignore
+    }
+  },
+};
+
+export interface ApiError {
+  net?: boolean;
+  srv?: boolean;
+  c?: string;
+  e: string;
+}
+
+export function getApiUrl(): string {
+  return (window.CTGD && window.CTGD.api ? window.CTGD.api.trim() : '');
+}
+
+export async function callApi<T = any>(
+  key: string,
+  action: string,
+  payload?: Record<string, any>
+): Promise<T> {
+  const url = getApiUrl();
+  if (!url) {
+    throw {
+      srv: true,
+      c: 'cfg',
+      e: 'Chưa cấu hình địa chỉ máy chủ (config.js).',
+    } as ApiError;
+  }
+  const ctrl = new AbortController();
+  const tm = setTimeout(() => ctrl.abort(), 30000);
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ k: key, a: action, p: payload }),
+      signal: ctrl.signal,
+      redirect: 'follow',
+    });
+  } catch (err: any) {
+    throw { net: true, e: err?.message || 'Lỗi mạng' } as ApiError;
+  } finally {
+    clearTimeout(tm);
+  }
+  let j: { ok: boolean; d: T; c?: string; e?: string };
+  try {
+    j = await res.json();
+  } catch {
+    throw { net: true, e: 'Phản hồi máy chủ không hợp lệ' } as ApiError;
+  }
+  if (!j.ok) {
+    throw { srv: true, c: j.c, e: j.e || 'Lỗi máy chủ' } as ApiError;
+  }
+  return j.d;
+}
+
+export function applyPatch(D: BootData, pt?: PatchPayload | null): BootData {
+  if (!pt) return D;
+  const next: BootData = {
+    ...D,
+    gd: D.gd.slice(),
+    cn: D.cn.slice(),
+    tk: D.tk.slice(),
+    dm: D.dm.slice(),
+    cs: (D.cs || []).slice(),
+    tg: D.tg.slice(),
+    users: D.users.slice(),
+    dung: {
+      tk: (D.dung?.tk || []).slice(),
+      dm: (D.dung?.dm || []).slice(),
+    },
+    me: { ...D.me },
+  };
+
+  const upsert = <T extends { id: string }>(arr: T[], row: T) => {
+    const i = arr.findIndex((x) => x.id === row.id);
+    if (i >= 0) arr[i] = row;
+    else arr.push(row);
+  };
+
+  const markTkUsed = (id?: string) => {
+    if (id && !next.dung.tk.includes(id)) next.dung.tk.push(id);
+  };
+  const markDmUsed = (id?: string) => {
+    if (id && !next.dung.dm.includes(id)) next.dung.dm.push(id);
+  };
+
+  (pt.SoGiaoDich || []).forEach((r) => {
+    upsert(next.gd, r);
+    markTkUsed(r.tai_khoan_id);
+    markTkUsed(r.tai_khoan_den_id);
+    markDmUsed(r.danh_muc_id);
+  });
+  (pt.ChuyenNoiBo || []).forEach((r) => {
+    upsert(next.cn, r);
+    markTkUsed(r.tu_tai_khoan_id);
+    markTkUsed(r.den_tai_khoan_id);
+  });
+  (pt.TaiKhoan || []).forEach((r) => upsert(next.tk, r));
+  (pt.DanhMuc || []).forEach((r) => upsert(next.dm, r));
+  (pt.cs || []).forEach((r) => upsert(next.cs, r));
+  (pt.cs_xoa || []).forEach((id) => {
+    next.cs = next.cs.filter((r) => r.id !== id);
+  });
+  (pt.TyGia || []).forEach((r) => next.tg.push(r));
+  (pt.NguoiDung || []).forEach((r) => {
+    const idx = next.users.findIndex((x) => x.id === r.id);
+    if (idx >= 0) next.users[idx] = { ...next.users[idx], ten: r.ten };
+    if (r.id === next.me.id) next.me.ten = r.ten;
+  });
+  (pt.xoa || []).forEach((x) => {
+    if (x.bang === 'TaiKhoan') next.tk = next.tk.filter((r) => r.id !== x.id);
+    else next.dm = next.dm.filter((r) => r.id !== x.id);
+  });
+
+  return next;
+}
+
+// Dữ liệu mẫu dùng thử khi mở app chưa có link #k= (không gọi mạng)
+export function createDemoBootData(): BootData {
+  const t = today();
+  const y = new Date(Date.parse(t) - 864e5).toISOString().slice(0, 10);
+  const d2 = new Date(Date.parse(t) - 2 * 864e5).toISOString().slice(0, 10);
+  const d5 = new Date(Date.parse(t) - 5 * 864e5).toISOString().slice(0, 10);
+
+  return {
+    me: { id: 'u1', ten: 'Tùng' },
+    users: [
+      { id: 'u1', ten: 'Tùng', trang_thai: 'hoat_dong' },
+      { id: 'u2', ten: 'Hà', trang_thai: 'hoat_dong' },
+    ],
+    dm: [
+      { id: 'c_thu_luong', loai: 'thu', parent_id: '', ten: 'Lương thưởng', thu_tu: 1, an: 0, he_thong: 0, mau: 3 },
+      { id: 'c_thu_phu', loai: 'thu', parent_id: '', ten: 'Thu nhập phụ', thu_tu: 2, an: 0, he_thong: 0, mau: 6 },
+      { id: 'c_thu_taisan', loai: 'thu', parent_id: '', ten: 'Thu từ tài sản', thu_tu: 3, an: 0, he_thong: 0, mau: 2 },
+      { id: 'c_chi_thietyeu', loai: 'chi', parent_id: '', ten: 'Thiết yếu', thu_tu: 1, an: 0, he_thong: 0, mau: 0 },
+      { id: 'c_chi_anuong', loai: 'chi', parent_id: 'c_chi_thietyeu', ten: 'Ăn uống', thu_tu: 1, an: 0, he_thong: 0, mau: null },
+      { id: 'c_chi_nhacua', loai: 'chi', parent_id: 'c_chi_thietyeu', ten: 'Điện nước & Nhà', thu_tu: 2, an: 0, he_thong: 0, mau: null },
+      { id: 'c_chi_huongthu', loai: 'chi', parent_id: '', ten: 'Hưởng thụ', thu_tu: 2, an: 0, he_thong: 0, mau: 4 },
+      { id: 'c_chi_hoc', loai: 'chi', parent_id: '', ten: 'Học hỏi', thu_tu: 3, an: 0, he_thong: 0, mau: 5 },
+      { id: 'c_chi_tichluy', loai: 'chi', parent_id: '', ten: 'Tích lũy', thu_tu: 4, an: 0, he_thong: 0, mau: 1 },
+      { id: 'c_sys_chi_chua_ro', loai: 'chi', parent_id: '', ten: 'Chi chưa rõ', thu_tu: 9001, an: 0, he_thong: 1, mau: null },
+      { id: 'c_sys_thu_chua_ro', loai: 'thu', parent_id: '', ten: 'Thu chưa rõ', thu_tu: 9002, an: 0, he_thong: 1, mau: null },
+    ],
+    tk: [
+      { id: 'g_tienmat', parent_id: '', nguoi_id: '', phia: 'tai_san', ten: 'Tiền mặt', tien_te: '', chenh_lech_mac_dinh: 'chi_chua_ro', trang_thai: 'mo', thu_tu: 1 },
+      { id: 'g_nganhang', parent_id: '', nguoi_id: '', phia: 'tai_san', ten: 'Ngân hàng, ví', tien_te: '', chenh_lech_mac_dinh: 'chi_chua_ro', trang_thai: 'mo', thu_tu: 2 },
+      { id: 'g_tietkiem', parent_id: '', nguoi_id: '', phia: 'tai_san', ten: 'Tiết kiệm', tien_te: '', chenh_lech_mac_dinh: 'lai_tiet_kiem', trang_thai: 'mo', thu_tu: 3 },
+      { id: 'g_no', parent_id: '', nguoi_id: '', phia: 'no', ten: 'Thẻ tín dụng', tien_te: '', chenh_lech_mac_dinh: 'chi_chua_ro', trang_thai: 'mo', thu_tu: 4 },
+      { id: 'a_vnd', parent_id: 'g_tienmat', nguoi_id: '', phia: 'tai_san', ten: 'Ví VND', tien_te: 'VND', chenh_lech_mac_dinh: '', trang_thai: 'mo', thu_tu: 1 },
+      { id: 'a_usd', parent_id: 'g_tienmat', nguoi_id: '', phia: 'tai_san', ten: 'Ví USD', tien_te: 'USD', chenh_lech_mac_dinh: '', trang_thai: 'mo', thu_tu: 2 },
+      { id: 'a_vcb', parent_id: 'g_nganhang', nguoi_id: '', phia: 'tai_san', ten: 'VCB', tien_te: 'VND', chenh_lech_mac_dinh: '', trang_thai: 'mo', thu_tu: 1 },
+      { id: 'a_acb', parent_id: 'g_nganhang', nguoi_id: '', phia: 'tai_san', ten: 'ACB', tien_te: 'VND', chenh_lech_mac_dinh: '', trang_thai: 'mo', thu_tu: 2 },
+      { id: 'a_tk1', parent_id: 'g_tietkiem', nguoi_id: '', phia: 'tai_san', ten: 'Sổ Online', tien_te: 'VND', chenh_lech_mac_dinh: '', trang_thai: 'mo', thu_tu: 1 },
+      { id: 'a_visa', parent_id: 'g_no', nguoi_id: '', phia: 'no', ten: 'Visa Techcom', tien_te: 'VND', chenh_lech_mac_dinh: '', trang_thai: 'mo', thu_tu: 1 },
+    ],
+    tg: [{ ngay: d5, tien_te: 'USD', kvnd_moi_don_vi: 25.5 }],
+    dung: {
+      tk: ['a_vnd', 'a_vcb', 'a_acb', 'a_usd', 'a_visa'],
+      dm: ['c_thu_luong', 'c_chi_anuong', 'c_chi_nhacua', 'c_chi_huongthu'],
+    },
+    gd: [
+      {
+        id: 't_demo_1',
+        ngay: t,
+        nguoi_id: 'u1',
+        loai: 'chi',
+        tai_khoan_id: 'a_vcb',
+        tai_khoan_den_id: '',
+        danh_muc_id: 'c_chi_anuong',
+        so_tien_kvnd: 145,
+        so_tien_nguyen_te: 145,
+        so_tien_den: null,
+        ghi_chu: 'Cơm trưa văn phòng',
+        chuyen_id: '',
+        doi_soat_id: '',
+        la_dieu_chinh: 0,
+        trang_thai: 'ok',
+        tao_luc: new Date().toISOString(),
+      },
+      {
+        id: 't_demo_2',
+        ngay: t,
+        nguoi_id: 'u2',
+        loai: 'chi',
+        tai_khoan_id: 'a_acb',
+        tai_khoan_den_id: '',
+        danh_muc_id: 'c_chi_anuong',
+        so_tien_kvnd: 320,
+        so_tien_nguyen_te: 320,
+        so_tien_den: null,
+        ghi_chu: 'Đi siêu thị cuối tuần',
+        chuyen_id: '',
+        doi_soat_id: '',
+        la_dieu_chinh: 0,
+        trang_thai: 'ok',
+        tao_luc: new Date().toISOString(),
+      },
+      {
+        id: 't_demo_3',
+        ngay: y,
+        nguoi_id: 'u1',
+        loai: 'thu',
+        tai_khoan_id: 'a_vcb',
+        tai_khoan_den_id: '',
+        danh_muc_id: 'c_thu_luong',
+        so_tien_kvnd: 28500,
+        so_tien_nguyen_te: 28500,
+        so_tien_den: null,
+        ghi_chu: 'Lương tháng',
+        chuyen_id: '',
+        doi_soat_id: '',
+        la_dieu_chinh: 0,
+        trang_thai: 'ok',
+        tao_luc: new Date(Date.now() - 864e5).toISOString(),
+      },
+      {
+        id: 't_demo_4',
+        ngay: d2,
+        nguoi_id: 'u1',
+        loai: 'chi',
+        tai_khoan_id: 'a_visa',
+        tai_khoan_den_id: '',
+        danh_muc_id: 'c_chi_huongthu',
+        so_tien_kvnd: 890,
+        so_tien_nguyen_te: 890,
+        so_tien_den: null,
+        ghi_chu: 'Xem phim & ăn tối',
+        chuyen_id: '',
+        doi_soat_id: '',
+        la_dieu_chinh: 0,
+        trang_thai: 'ok',
+        tao_luc: new Date(Date.now() - 2 * 864e5).toISOString(),
+      },
+      {
+        id: 't_demo_5',
+        ngay: d5,
+        nguoi_id: 'u1',
+        loai: 'chi',
+        tai_khoan_id: 'a_vcb',
+        tai_khoan_den_id: '',
+        danh_muc_id: 'c_chi_nhacua',
+        so_tien_kvnd: 1650,
+        so_tien_nguyen_te: 1650,
+        so_tien_den: null,
+        ghi_chu: 'Tiền điện & Internet',
+        chuyen_id: '',
+        doi_soat_id: '',
+        la_dieu_chinh: 0,
+        trang_thai: 'ok',
+        tao_luc: new Date(Date.now() - 5 * 864e5).toISOString(),
+      },
+    ],
+    cn: [
+      {
+        id: 'n_demo_1',
+        ngay: t,
+        tu_nguoi_id: 'u2',
+        tu_tai_khoan_id: 'a_acb',
+        den_nguoi_id: 'u1',
+        den_tai_khoan_id: '',
+        so_tien_kvnd: 1500,
+        trang_thai: 'cho_xac_nhan',
+        ly_do: '',
+        ghi_chu: 'Góp tiền điện nước',
+        cap_nhat_luc: new Date().toISOString(),
+      },
+    ],
+    cs: [
+      {
+        id: 'd_demo_1',
+        tai_khoan_id: 'a_vcb',
+        ngay: d5,
+        chot_luc: new Date(Date.now() - 5 * 864e5).toISOString(),
+        so_nguyen_te: 10000,
+        ty_gia: 1,
+      },
+      {
+        id: 'd_demo_2',
+        tai_khoan_id: 'a_vnd',
+        ngay: d5,
+        chot_luc: new Date(Date.now() - 5 * 864e5).toISOString(),
+        so_nguyen_te: 1200,
+        ty_gia: 1,
+      },
+      {
+        id: 'd_demo_3',
+        tai_khoan_id: 'a_vnd',
+        ngay: y,
+        chot_luc: new Date(Date.now() - 864e5).toISOString(),
+        so_nguyen_te: 1150,
+        ty_gia: 1,
+      },
+      {
+        id: 'd_demo_4',
+        tai_khoan_id: 'a_visa',
+        ngay: d5,
+        chot_luc: new Date(Date.now() - 5 * 864e5).toISOString(),
+        so_nguyen_te: -1200,
+        ty_gia: 1,
+      },
+    ],
+    today: t,
+    ver: '2.3',
+  };
+}
+
+export function demoExecute(
+  D: BootData,
+  action: string,
+  p: Record<string, any> = {}
+): { patch?: PatchPayload; bc?: BcNetData; nextD: BootData } {
+  const next: BootData = JSON.parse(JSON.stringify(D));
+  const rate = next.tg.find((x) => x.tien_te === 'USD')?.kvnd_moi_don_vi || 25.5;
+  const pt: PatchPayload = {};
+
+  if (action === 'tx.add') {
+    const acc = next.tk.find((a) => a.id === p.tai_khoan_id);
+    const n = Number(p.so_tien);
+    const row: Transaction = {
+      id: p.id || nid('t'),
+      ngay: p.ngay || today(),
+      nguoi_id: next.me.id,
+      loai: p.loai,
+      tai_khoan_id: p.tai_khoan_id,
+      tai_khoan_den_id: p.tai_khoan_den_id || '',
+      danh_muc_id: p.danh_muc_id || '',
+      so_tien_nguyen_te: n,
+      so_tien_kvnd: acc?.tien_te === 'USD' ? r1(n * rate) : n,
+      so_tien_den: p.so_tien_den ?? null,
+      ghi_chu: p.ghi_chu || '',
+      chuyen_id: '',
+      doi_soat_id: p.doi_soat_id || '',
+      la_dieu_chinh: 0,
+      trang_thai: 'ok',
+      tao_luc: new Date().toISOString(),
+    };
+    pt.SoGiaoDich = [row];
+  } else if (action === 'tx.edit') {
+    const cur = next.gd.find((t) => t.id === p.id);
+    if (cur) {
+      const updated = { ...cur, ...p };
+      if (p.so_tien !== undefined) {
+        updated.so_tien_nguyen_te = Number(p.so_tien);
+        const acc = next.tk.find((a) => a.id === updated.tai_khoan_id);
+        updated.so_tien_kvnd =
+          acc?.tien_te === 'USD'
+            ? r1(updated.so_tien_nguyen_te * rate)
+            : updated.so_tien_nguyen_te;
+      }
+      pt.SoGiaoDich = [updated];
+    }
+  } else if (action === 'tx.del') {
+    const cur = next.gd.find((t) => t.id === p.id);
+    if (cur) pt.SoGiaoDich = [{ ...cur, trang_thai: 'huy' }];
+  } else if (action === 'cs.set') {
+    const acc = next.tk.find((a) => a.id === p.tai_khoan_id);
+    if (acc) {
+      const nat =
+        (acc.phia === 'no' ? -1 : 1) *
+        (acc.tien_te === 'USD' ? r2(p.so_du) : r1(p.so_du));
+      const existing = next.cs.find((c) => c.id === p.id);
+      pt.cs = [
+        {
+          id: p.id,
+          tai_khoan_id: acc.id,
+          ngay: p.ngay,
+          chot_luc: existing?.chot_luc || new Date().toISOString(),
+          so_nguyen_te: nat,
+          ty_gia: acc.tien_te === 'USD' ? rate : 1,
+        },
+      ];
+    }
+  } else if (action === 'cs.del') {
+    pt.cs_xoa = [p.id];
+  } else if (action === 'cn.add') {
+    const n = r1(Number(p.so_tien));
+    const cnRow = {
+      id: p.id,
+      ngay: p.ngay,
+      tu_nguoi_id: next.me.id,
+      tu_tai_khoan_id: p.tu_tai_khoan_id,
+      den_nguoi_id: p.den_nguoi_id,
+      den_tai_khoan_id: '',
+      so_tien_kvnd: n,
+      trang_thai: 'cho_xac_nhan' as const,
+      ly_do: '',
+      ghi_chu: p.ghi_chu || '',
+      cap_nhat_luc: new Date().toISOString(),
+    };
+    const txRow: Transaction = {
+      id: p.id + '-d',
+      ngay: p.ngay,
+      nguoi_id: next.me.id,
+      loai: 'chuyen_di',
+      tai_khoan_id: p.tu_tai_khoan_id,
+      tai_khoan_den_id: '',
+      danh_muc_id: '',
+      so_tien_kvnd: n,
+      so_tien_nguyen_te: n,
+      so_tien_den: null,
+      ghi_chu: cnRow.ghi_chu,
+      chuyen_id: p.id,
+      doi_soat_id: '',
+      la_dieu_chinh: 0,
+      trang_thai: 'ok',
+      tao_luc: new Date().toISOString(),
+    };
+    pt.ChuyenNoiBo = [cnRow];
+    pt.SoGiaoDich = [txRow];
+  } else if (action === 'cn.confirm') {
+    const cn = next.cn.find((x) => x.id === p.id);
+    if (cn) {
+      pt.ChuyenNoiBo = [
+        {
+          ...cn,
+          den_tai_khoan_id: p.den_tai_khoan_id,
+          trang_thai: 'da_xac_nhan',
+          cap_nhat_luc: new Date().toISOString(),
+        },
+      ];
+      pt.SoGiaoDich = [
+        {
+          id: cn.id + '-n',
+          ngay: today(),
+          nguoi_id: next.me.id,
+          loai: 'chuyen_den',
+          tai_khoan_id: p.den_tai_khoan_id,
+          tai_khoan_den_id: '',
+          danh_muc_id: '',
+          so_tien_kvnd: cn.so_tien_kvnd,
+          so_tien_nguyen_te: cn.so_tien_kvnd,
+          so_tien_den: null,
+          ghi_chu: cn.ghi_chu,
+          chuyen_id: cn.id,
+          doi_soat_id: '',
+          la_dieu_chinh: 0,
+          trang_thai: 'ok',
+          tao_luc: new Date().toISOString(),
+        },
+      ];
+    }
+  } else if (action === 'cn.cancel') {
+    const cn = next.cn.find((x) => x.id === p.id);
+    if (cn) {
+      pt.ChuyenNoiBo = [
+        {
+          ...cn,
+          trang_thai: 'da_huy',
+          ly_do: cn.tu_nguoi_id === next.me.id ? 'Người gửi hủy' : 'Người nhận từ chối',
+          cap_nhat_luc: new Date().toISOString(),
+        },
+      ];
+    }
+  } else if (action === 'tg.set') {
+    pt.TyGia = [
+      { ngay: today(), tien_te: 'USD', kvnd_moi_don_vi: r2(Number(p.rate)) },
+    ];
+  } else if (action === 'user.rename') {
+    pt.NguoiDung = [
+      { id: next.me.id, ten: String(p.ten || '').trim(), trang_thai: 'hoat_dong' },
+    ];
+  } else if (action === 'key.reset') {
+    pt.ma_moi = 'demo_' + Math.random().toString(36).slice(2, 12);
+  } else if (action.startsWith('tk.') || action.startsWith('dm.')) {
+    // Cây tài khoản/danh mục đã được cập nhật optimistic ở state trước khi gọi demoExecute
+    return { patch: {}, nextD: next };
+  }
+
+  const applied = applyPatch(next, pt);
+  return { patch: pt, nextD: applied };
+}

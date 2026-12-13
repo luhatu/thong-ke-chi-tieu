@@ -1,0 +1,977 @@
+import React, { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowDownLeft,
+  Calendar,
+  Check,
+  ChevronRight,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  Account,
+  BcNetData,
+  BootData,
+  DraftPreset,
+  QueueItem,
+  Transaction,
+} from '../types';
+import {
+  ACC_TYPE_META,
+  dateShort,
+  dong,
+  fmt,
+  nid,
+  numRaw,
+  r1,
+  signed,
+  today,
+} from '../lib/format';
+import {
+  accById,
+  accColor,
+  accName,
+  byTT,
+  catLabel,
+  computeLedger,
+  defAcc,
+  dispNat,
+  loaiIdx,
+  mainsTk,
+  myAccs,
+  uname,
+  viewGd,
+} from '../lib/ledger';
+
+interface AccountsTabProps {
+  D: BootData;
+  q: QueueItem[];
+  bcData: BcNetData | null;
+  who: 'me' | 'all';
+  onWhoChange: (w: 'me' | 'all') => void;
+  onSaveCheckpoint: (
+    payload: { id: string; tai_khoan_id: string; ngay: string; so_du: number },
+    label?: string
+  ) => void;
+  onDeleteCheckpoint: (
+    id: string,
+    restorePayload: {
+      id: string;
+      tai_khoan_id: string;
+      ngay: string;
+      so_du: number;
+    }
+  ) => void;
+  onConfirmTransfer: (cnId: string, denTaiKhoanId: string) => void;
+  onCancelTransfer: (cnId: string) => void;
+  onAssignDiff: (preset: DraftPreset) => void;
+  onSelectTx: (tx: Transaction) => void;
+  onGoManageAccounts: () => void;
+}
+
+export const AccountsTab: React.FC<AccountsTabProps> = ({
+  D,
+  q,
+  bcData,
+  who,
+  onWhoChange,
+  onSaveCheckpoint,
+  onDeleteCheckpoint,
+  onConfirmTransfer,
+  onCancelTransfer,
+  onAssignDiff,
+  onSelectTx,
+  onGoManageAccounts,
+}) => {
+  const openAccs = useMemo(() => myAccs(D, false), [D]);
+  const [selectedAccId, setSelectedAccId] = useState<string>(
+    () => openAccs[0]?.id || ''
+  );
+  const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
+
+  // Draft values keyed by checkpoint/draft key
+  const [draftDates, setDraftDates] = useState<Record<string, string>>({});
+  const [draftVals, setDraftVals] = useState<Record<string, string>>({});
+  const [addingCp, setAddingCp] = useState(false);
+  const [newCpDate, setNewCpDate] = useState(today());
+  const [newCpVal, setNewCpVal] = useState('');
+  const [editingCpId, setEditingCpId] = useState<string | null>(null);
+  const [editCpDate, setEditCpDate] = useState('');
+  const [editCpVal, setEditCpVal] = useState('');
+
+  // Receiving account selection for incoming transfers
+  const [receiveAccMap, setReceiveAccMap] = useState<Record<string, string>>({});
+
+  const ledger = useMemo(() => computeLedger(D, q), [D, q]);
+
+  const incomingTransfers = useMemo(
+    () =>
+      D.cn.filter(
+        (c) => c.den_nguoi_id === D.me.id && c.trang_thai === 'cho_xac_nhan'
+      ),
+    [D]
+  );
+
+  // Net worth summary: combines live local calculation for current user + bcData for other users
+  const netSummary = useMemo(() => {
+    let assets = 0;
+    let debts = 0;
+    let unclosed = 0;
+
+    if (bcData) {
+      bcData.tai_khoan.forEach((row) => {
+        if (who === 'me' && row.nguoi_id !== D.me.id) return;
+        // For current user, prefer optimistic live balance so local changes reflect immediately
+        let kvnd = row.kvnd;
+        if (row.nguoi_id === D.me.id && ledger.liveBalanceByAcc[row.id]) {
+          const live = ledger.liveBalanceByAcc[row.id];
+          kvnd = live.co ? live.kvnd : null;
+        }
+        if (kvnd === null) {
+          unclosed++;
+        } else if (row.phia === 'no') {
+          debts += Math.abs(kvnd);
+        } else {
+          assets += kvnd;
+        }
+      });
+    } else {
+      openAccs.forEach((a) => {
+        const live = ledger.liveBalanceByAcc[a.id];
+        if (!live?.co) unclosed++;
+        else if (a.phia === 'no') debts += Math.abs(live.kvnd);
+        else assets += live.kvnd;
+      });
+    }
+    return {
+      assets: r1(assets),
+      debts: r1(debts),
+      net: r1(assets - debts),
+      unclosed,
+    };
+  }, [bcData, who, D.me.id, ledger.liveBalanceByAcc, openAccs]);
+
+  const badCheckpointsCount = useMemo(
+    () => ledger.rows.filter((r) => !!r.diff).length,
+    [ledger.rows]
+  );
+  const totalAttention =
+    ledger.nones.length +
+    ledger.props.length +
+    badCheckpointsCount +
+    incomingTransfers.length;
+
+  const activeAcc: Account | undefined =
+    accById(D, selectedAccId) || openAccs[0];
+
+  const activeAccCps = useMemo(() => {
+    if (!activeAcc) return [];
+    return ledger.rows
+      .filter((r) => r.a.id === activeAcc.id)
+      .sort((x, y) =>
+        x.cp.ngay < y.cp.ngay
+          ? 1
+          : x.cp.ngay > y.cp.ngay
+          ? -1
+          : x.cp.chot_luc < y.cp.chot_luc
+          ? 1
+          : -1
+      );
+  }, [ledger.rows, activeAcc]);
+
+  const activeProp = useMemo(
+    () =>
+      activeAcc
+        ? ledger.props.find((p) => p.a.id === activeAcc.id)
+        : undefined,
+    [ledger.props, activeAcc]
+  );
+
+  const activeNone = useMemo(
+    () =>
+      activeAcc
+        ? ledger.nones.some((n) => n.a.id === activeAcc.id)
+        : false,
+    [ledger.nones, activeAcc]
+  );
+
+  const activeAccTxs = useMemo(() => {
+    if (!activeAcc) return [];
+    return viewGd(D, q)
+      .filter(
+        (t) =>
+          t.trang_thai === 'ok' &&
+          (who === 'all' || t.nguoi_id === D.me.id) &&
+          (t.tai_khoan_id === activeAcc.id ||
+            t.tai_khoan_den_id === activeAcc.id)
+      )
+      .sort(
+        (a, b) =>
+          b.ngay.localeCompare(a.ngay) ||
+          ((b.tao_luc || '9') + b.id).localeCompare((a.tao_luc || '9') + a.id)
+      )
+      .slice(0, 20);
+  }, [D, q, activeAcc, who]);
+
+  const vndOpenAccs = useMemo(
+    () => openAccs.filter((a) => a.tien_te === 'VND'),
+    [openAccs]
+  );
+
+  const getUserBalancesForAcc = (a: Account) => {
+    const users = D.users.filter(
+      (u) =>
+        u.trang_thai === 'hoat_dong' && (who === 'all' || u.id === D.me.id)
+    );
+    return users
+      .map((u) => {
+        if (u.id === D.me.id) {
+          const live = ledger.liveBalanceByAcc[a.id];
+          return live?.co ? { user: u, nat: live.nat } : null;
+        }
+        const entry = bcData?.tai_khoan.find(
+          (x) => x.id === a.id && x.nguoi_id === u.id
+        );
+        return entry && entry.nat !== null ? { user: u, nat: entry.nat } : null;
+      })
+      .filter(Boolean) as { user: { id: string; ten: string }; nat: number }[];
+  };
+
+  const getAccBadge = (a: Account) => {
+    const hasNone = ledger.nones.some((n) => n.a.id === a.id);
+    if (hasNone) return { text: 'Chưa chốt đầu', cls: 'text-amber-600 dark:text-amber-400' };
+    const bad = ledger.rows.find((r) => r.a.id === a.id && r.diff);
+    if (bad && bad.diff !== null) {
+      return {
+        text: `Lệch ${signed(bad.diff)}`,
+        cls: 'text-[#E53935] dark:text-[#FF6B6B]',
+      };
+    }
+    const prop = ledger.props.find((p) => p.a.id === a.id);
+    if (prop) {
+      return {
+        text: `Mới ${signed(dispNat(a, prop.mv))}`,
+        cls: 'text-amber-600 dark:text-amber-400',
+      };
+    }
+    return { text: 'Khớp ✓', cls: 'text-emerald-600 dark:text-emerald-400' };
+  };
+
+  const submitQuickDraft = (a: Account, propNat?: number) => {
+    const key = a.id;
+    const raw = (draftVals[key] ?? '').trim();
+    const val = raw ? numRaw(raw) : propNat !== undefined ? dispNat(a, propNat) : NaN;
+    if (!isFinite(val) || (a.phia === 'no' && val < 0)) return;
+    const ngay = draftDates[key] || today();
+    setDraftVals((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+    setDraftDates((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+    onSaveCheckpoint(
+      { id: nid('d'), tai_khoan_id: a.id, ngay, so_du: val },
+      `Đã chốt ${a.ten}: ${fmt(val)}${a.tien_te === 'USD' ? '$' : 'k'}`
+    );
+  };
+
+  const submitNewCheckpoint = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeAcc) return;
+    const val = numRaw(newCpVal);
+    if (!isFinite(val) || (activeAcc.phia === 'no' && val < 0)) return;
+    onSaveCheckpoint(
+      {
+        id: nid('d'),
+        tai_khoan_id: activeAcc.id,
+        ngay: newCpDate || today(),
+        so_du: val,
+      },
+      `Đã chốt ${activeAcc.ten}: ${fmt(val)}${
+        activeAcc.tien_te === 'USD' ? '$' : 'k'
+      }`
+    );
+    setAddingCp(false);
+    setNewCpVal('');
+    setNewCpDate(today());
+  };
+
+  const renderDetailPanel = () => {
+    if (!activeAcc) {
+      return (
+        <div className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 p-8 text-center text-sm text-slate-500">
+          Chưa có tài khoản nào. Vào mục Khác để thêm tài khoản.
+        </div>
+      );
+    }
+
+    const live = ledger.liveBalanceByAcc[activeAcc.id];
+    const accColorHex = accColor(D, activeAcc);
+
+    return (
+      <div className="space-y-4">
+        {/* Selected Account Header */}
+        <div className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 p-4">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <span
+                  className="w-2.5 h-2.5 rounded-full"
+                  style={{ backgroundColor: accColorHex }}
+                />
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                  {accName(D, activeAcc)}
+                </h3>
+                <span className="text-xs text-slate-400">
+                  {activeAcc.tien_te}
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                Số dư theo sổ của {D.me.ten}:{' '}
+                <strong className="font-num text-slate-900 dark:text-white">
+                  {live?.co
+                    ? `${fmt(live.nat)}${activeAcc.tien_te === 'USD' ? '$' : 'k'}`
+                    : 'Chưa chốt số dư đầu'}
+                </strong>
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setAddingCp((v) => !v);
+                setNewCpDate(today());
+                setNewCpVal('');
+              }}
+              className="h-9 px-3 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Chốt mới
+            </button>
+          </div>
+
+          {/* Quick Draft: Opening Balance or New Movement */}
+          {(activeNone || activeProp) && (
+            <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800">
+              <div className="text-xs font-semibold text-amber-700 dark:text-amber-300 mb-2">
+                {activeNone
+                  ? 'Tài khoản chưa có số dư ban đầu'
+                  : `Có phát sinh mới (${signed(
+                      dispNat(activeAcc, activeProp!.mv)
+                    )}) sau lần chốt cuối`}
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="relative h-9 px-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex items-center text-xs font-medium text-slate-700 dark:text-slate-200 shrink-0 cursor-pointer">
+                  <Calendar className="w-3.5 h-3.5 mr-1 text-slate-400" />
+                  <span>{dateShort(draftDates[activeAcc.id] || today())}</span>
+                  <input
+                    type="date"
+                    max={today()}
+                    value={draftDates[activeAcc.id] || today()}
+                    onChange={(e) =>
+                      setDraftDates((prev) => ({
+                        ...prev,
+                        [activeAcc.id]: e.target.value,
+                      }))
+                    }
+                    className="absolute inset-0 opacity-0 cursor-pointer"
+                  />
+                </label>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={draftVals[activeAcc.id] ?? ''}
+                  onChange={(e) =>
+                    setDraftVals((prev) => ({
+                      ...prev,
+                      [activeAcc.id]: e.target.value,
+                    }))
+                  }
+                  placeholder={
+                    activeProp
+                      ? `Theo sổ: ${dispNat(activeAcc, activeProp.nat)}`
+                      : activeAcc.phia === 'no'
+                      ? 'Số nợ dương'
+                      : 'Số dư thực tế'
+                  }
+                  className="font-num flex-1 h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm text-right text-slate-900 dark:text-white focus:outline-none focus:border-[#EF5350]"
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    submitQuickDraft(activeAcc, activeProp?.nat)
+                  }
+                  className="h-9 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold flex items-center gap-1 shrink-0 cursor-pointer"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  Chốt
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Add New Checkpoint Form */}
+          {addingCp && (
+            <form
+              onSubmit={submitNewCheckpoint}
+              className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center gap-2"
+            >
+              <label className="relative h-9 px-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex items-center text-xs font-medium text-slate-700 dark:text-slate-200 shrink-0 cursor-pointer">
+                <Calendar className="w-3.5 h-3.5 mr-1 text-slate-400" />
+                <span>{dateShort(newCpDate)}</span>
+                <input
+                  type="date"
+                  max={today()}
+                  value={newCpDate}
+                  onChange={(e) =>
+                    e.target.value && setNewCpDate(e.target.value)
+                  }
+                  className="absolute inset-0 opacity-0 cursor-pointer"
+                />
+              </label>
+              <input
+                type="text"
+                inputMode="decimal"
+                autoFocus
+                value={newCpVal}
+                onChange={(e) => setNewCpVal(e.target.value)}
+                placeholder={
+                  activeAcc.phia === 'no'
+                    ? 'Nhập số nợ dương...'
+                    : 'Nhập số dư thực tế...'
+                }
+                className="font-num flex-1 h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm text-right text-slate-900 dark:text-white focus:outline-none focus:border-[#EF5350]"
+              />
+              <button
+                type="submit"
+                className="h-9 px-3 rounded-xl bg-[#EF5350] text-white text-xs font-semibold cursor-pointer"
+              >
+                Lưu
+              </button>
+              <button
+                type="button"
+                onClick={() => setAddingCp(false)}
+                aria-label="Hủy"
+                className="w-9 h-9 rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-500 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </form>
+          )}
+        </div>
+
+        {/* Checkpoints History */}
+        <div className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+          <div className="px-4 py-2.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+            <h4 className="text-xs font-bold text-slate-700 dark:text-slate-200">
+              Các điểm chốt số dư ({activeAccCps.length})
+            </h4>
+            <span className="text-[11px] text-slate-400">
+              Chạm để sửa · Không khóa sổ
+            </span>
+          </div>
+
+          {!activeAccCps.length ? (
+            <div className="p-6 text-center text-xs text-slate-400">
+              Chưa có điểm chốt nào cho tài khoản này.
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+              {activeAccCps.map((r) => {
+                const isEd = editingCpId === r.cp.id;
+                const dispVal = dispNat(activeAcc, r.cp.so_nguyen_te);
+                return (
+                  <div
+                    key={r.cp.id}
+                    className={`px-4 py-2.5 ${
+                      r.diff
+                        ? 'bg-amber-50/60 dark:bg-amber-950/20'
+                        : ''
+                    }`}
+                  >
+                    {isEd ? (
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="date"
+                          max={today()}
+                          value={editCpDate}
+                          onChange={(e) => setEditCpDate(e.target.value)}
+                          className="h-8 px-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs"
+                        />
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={editCpVal}
+                          onChange={(e) => setEditCpVal(e.target.value)}
+                          className="font-num flex-1 h-8 px-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm text-right"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const v = numRaw(editCpVal);
+                            if (isFinite(v)) {
+                              onSaveCheckpoint({
+                                id: r.cp.id,
+                                tai_khoan_id: activeAcc.id,
+                                ngay: editCpDate || r.cp.ngay,
+                                so_du: v,
+                              });
+                            }
+                            setEditingCpId(null);
+                          }}
+                          className="h-8 px-2.5 rounded-lg bg-teal-700 text-white text-xs font-semibold cursor-pointer"
+                        >
+                          Lưu
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingCpId(null)}
+                          className="h-8 px-2 rounded-lg text-xs text-slate-500 cursor-pointer"
+                        >
+                          Hủy
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingCpId(r.cp.id);
+                            setEditCpDate(r.cp.ngay);
+                            setEditCpVal(String(dispVal));
+                          }}
+                          className="flex items-center gap-3 text-left min-w-0 flex-1 cursor-pointer"
+                        >
+                          <span className="text-xs font-medium text-slate-500 w-12 shrink-0 tabular-nums">
+                            {dateShort(r.cp.ngay)}
+                          </span>
+                          <span className="font-num text-sm font-bold text-slate-900 dark:text-white">
+                            {fmt(dispVal)}
+                            {activeAcc.tien_te === 'USD' ? '$' : 'k'}
+                          </span>
+                          <span
+                            className={`font-num text-xs font-semibold ${
+                              r.first
+                                ? 'text-slate-400'
+                                : r.diff === 0
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : r.diff && r.diff < 0
+                                ? 'text-[#E53935]'
+                                : 'text-[#2563EB]'
+                            }`}
+                          >
+                            {r.first
+                              ? 'mở đầu'
+                              : r.diff === 0
+                              ? 'khớp ✓'
+                              : `lệch ${signed(r.diff || 0)}`}
+                          </span>
+                        </button>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {!!r.diff && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onAssignDiff({
+                                  mode: r.diff! < 0 ? 'chi' : 'thu',
+                                  acc: activeAcc.id,
+                                  ngay: r.cp.ngay,
+                                  amt: String(Math.abs(r.diff!)),
+                                  cs: r.cp.id,
+                                })
+                              }
+                              className="h-7 px-2.5 rounded-lg bg-[#EF5350] text-white text-xs font-semibold cursor-pointer"
+                            >
+                              Gán
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onDeleteCheckpoint(r.cp.id, {
+                                id: r.cp.id,
+                                tai_khoan_id: activeAcc.id,
+                                ngay: r.cp.ngay,
+                                so_du: dispVal,
+                              })
+                            }
+                            aria-label="Xóa điểm chốt"
+                            className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Account Recent Transactions */}
+        <div className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+          <div className="px-4 py-2.5 border-b border-slate-100 dark:border-slate-800">
+            <h4 className="text-xs font-bold text-slate-700 dark:text-slate-200">
+              Giao dịch gần đây của {activeAcc.ten}
+            </h4>
+          </div>
+          {!activeAccTxs.length ? (
+            <div className="p-6 text-center text-xs text-slate-400">
+              Chưa có giao dịch gần đây.
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+              {activeAccTxs.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => onSelectTx(t)}
+                  className="w-full px-4 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
+                      {t.danh_muc_id
+                        ? catLabel(D, t.danh_muc_id)
+                        : t.loai === 'chuyen'
+                        ? 'Chuyển khoản'
+                        : t.loai}
+                    </div>
+                    <div className="text-[11px] text-slate-400 truncate">
+                      {dateShort(t.ngay)} · {uname(D, t.nguoi_id)}
+                      {t.ghi_chu ? ` · ${t.ghi_chu}` : ''}
+                    </div>
+                  </div>
+                  <span
+                    className={`font-num text-xs font-bold shrink-0 ${
+                      t.loai === 'chi' || t.loai === 'chuyen_di'
+                        ? 'text-[#E53935]'
+                        : t.loai === 'thu' || t.loai === 'chuyen_den'
+                        ? 'text-[#2563EB]'
+                        : 'text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {t.loai === 'chi' ? '−' : t.loai === 'thu' ? '+' : ''}
+                    {fmt(t.so_tien_nguyen_te)}
+                    {activeAcc.tien_te === 'USD' ? '$' : 'k'}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="flex flex-col h-full">
+      {/* Header */}
+      <div className="bg-white dark:bg-[#182026] border-b border-slate-200 dark:border-slate-800 px-4 py-3 flex items-center justify-between gap-2">
+        <h1 className="text-base font-bold text-slate-900 dark:text-white">
+          Tài sản & Đối soát
+        </h1>
+
+        <div className="flex items-center gap-2">
+          <div className="flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-900">
+            <button
+              type="button"
+              onClick={() => onWhoChange('all')}
+              className={`px-3 h-8 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                who === 'all'
+                  ? 'bg-white dark:bg-[#182026] text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              Cả nhà
+            </button>
+            <button
+              type="button"
+              onClick={() => onWhoChange('me')}
+              className={`px-3 h-8 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                who === 'me'
+                  ? 'bg-white dark:bg-[#182026] text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              Tôi
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Money Manager 3-Column Net Worth Summary */}
+      <div className="grid grid-cols-3 bg-white dark:bg-[#182026] border-b border-slate-200 dark:border-slate-800 divide-x divide-slate-100 dark:divide-slate-800">
+        <div className="py-2.5 px-3 text-center">
+          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+            Tài sản
+          </div>
+          <div className="font-num text-sm font-bold text-[#2563EB] dark:text-[#60A5FA] truncate">
+            {fmt(netSummary.assets)}k
+          </div>
+        </div>
+        <div className="py-2.5 px-3 text-center">
+          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+            Nợ
+          </div>
+          <div className="font-num text-sm font-bold text-[#E53935] dark:text-[#FF6B6B] truncate">
+            {fmt(netSummary.debts)}k
+          </div>
+        </div>
+        <div className="py-2.5 px-3 text-center">
+          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+            Tổng ròng
+          </div>
+          <div className="font-num text-sm font-bold text-slate-900 dark:text-white truncate">
+            {fmt(netSummary.net)}k
+          </div>
+        </div>
+      </div>
+
+      {/* Scrollable Body */}
+      <div className="flex-1 overflow-y-auto p-3 sm:p-5 pb-24 lg:pb-8">
+        <div className="max-w-5xl mx-auto space-y-4">
+          {/* Incoming Family Transfers Alert */}
+          {incomingTransfers.length > 0 && (
+            <div className="bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 rounded-2xl p-4 space-y-3">
+              <div className="flex items-center gap-2 text-xs font-bold text-teal-800 dark:text-teal-200">
+                <ArrowDownLeft className="w-4 h-4" />
+                <span>Khoản chuyển chờ bạn xác nhận ({incomingTransfers.length})</span>
+              </div>
+              <div className="space-y-2.5">
+                {incomingTransfers.map((c) => {
+                  const chosenAcc =
+                    receiveAccMap[c.id] || vndOpenAccs[0]?.id || defAcc(D);
+                  return (
+                    <div
+                      key={c.id}
+                      className="bg-white dark:bg-[#182026] rounded-xl p-3 border border-teal-100 dark:border-teal-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                    >
+                      <div>
+                        <div className="text-sm font-bold text-slate-900 dark:text-white">
+                          {uname(D, c.tu_nguoi_id)} gửi{' '}
+                          <span className="font-num text-teal-700 dark:text-teal-300">
+                            {fmt(c.so_tien_kvnd)}k
+                          </span>
+                        </div>
+                        <div className="text-xs text-slate-500">
+                          {dateShort(c.ngay)}
+                          {c.ghi_chu ? ` · ${c.ghi_chu}` : ''}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <select
+                          value={chosenAcc}
+                          onChange={(e) =>
+                            setReceiveAccMap((prev) => ({
+                              ...prev,
+                              [c.id]: e.target.value,
+                            }))
+                          }
+                          className="h-9 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-medium"
+                        >
+                          {vndOpenAccs.map((a) => (
+                            <option key={a.id} value={a.id}>
+                              {accName(D, a)}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => onConfirmTransfer(c.id, chosenAcc)}
+                          className="h-9 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer"
+                        >
+                          Nhận
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onCancelTransfer(c.id)}
+                          aria-label="Từ chối"
+                          className="w-9 h-9 rounded-lg border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-500 hover:text-red-600 cursor-pointer"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Reconciliation Attention Banner */}
+          {totalAttention > 0 && (
+            <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60 rounded-2xl px-4 py-2.5 flex items-center justify-between gap-3 text-xs text-amber-800 dark:text-amber-200">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>
+                  {totalAttention} mục cần kiểm tra / chốt số dư (chạm từng tài
+                  khoản bên dưới để xử lý)
+                </span>
+              </div>
+              {netSummary.unclosed > 0 && (
+                <span className="font-num shrink-0 opacity-80">
+                  {netSummary.unclosed} chưa chốt
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* Responsive 2-column Split on Desktop: Left = Account Groups, Right = Account Detail & Checkpoints */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            {/* Accounts List */}
+            <div className="lg:col-span-5 space-y-3">
+              {mainsTk(D).map((main) => {
+                const kids = D.tk
+                  .filter(
+                    (a) => a.parent_id === main.id && a.trang_thai === 'mo'
+                  )
+                  .sort(byTT);
+                if (!kids.length) return null;
+                const typeMeta = ACC_TYPE_META[loaiIdx(main)];
+
+                return (
+                  <div
+                    key={main.id}
+                    className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden"
+                  >
+                    <div className="px-4 py-2.5 bg-slate-50/80 dark:bg-slate-900/50 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full"
+                          style={{ backgroundColor: typeMeta.color }}
+                        />
+                        <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                          {main.ten}
+                        </span>
+                      </div>
+                      <span className="text-[11px] text-slate-400">
+                        {typeMeta.label}
+                      </span>
+                    </div>
+
+                    <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {kids.map((a) => {
+                        const balances = getUserBalancesForAcc(a);
+                        const badge = getAccBadge(a);
+                        const isSelected = activeAcc?.id === a.id;
+
+                        return (
+                          <button
+                            key={a.id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedAccId(a.id);
+                              setAddingCp(false);
+                              setEditingCpId(null);
+                              setMobileDetailOpen(true);
+                            }}
+                            className={`w-full px-4 py-3 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+                              isSelected
+                                ? 'lg:bg-slate-50 lg:dark:bg-slate-800/60'
+                                : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                                {a.ten}
+                                {a.tien_te === 'USD' ? ' (USD)' : ''}
+                              </div>
+                              <div className={`text-[11px] font-medium mt-0.5 ${badge.cls}`}>
+                                {badge.text}
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 shrink-0">
+                              <div className="text-right">
+                                {balances.length ? (
+                                  balances.map(({ user, nat }) => (
+                                    <div
+                                      key={user.id}
+                                      className="text-xs text-slate-500 dark:text-slate-400"
+                                    >
+                                      {who === 'all' ? `${user.ten}: ` : ''}
+                                      <span
+                                        className={`font-num font-bold ${
+                                          nat < 0
+                                            ? 'text-[#E53935]'
+                                            : 'text-slate-900 dark:text-white'
+                                        }`}
+                                      >
+                                        {fmt(nat)}
+                                        {a.tien_te === 'USD' ? '$' : 'k'}
+                                      </span>
+                                    </div>
+                                  ))
+                                ) : (
+                                  <span className="text-xs text-slate-400">—</span>
+                                )}
+                              </div>
+                              <ChevronRight className="w-4 h-4 text-slate-300 dark:text-slate-600" />
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+
+              <button
+                type="button"
+                onClick={onGoManageAccounts}
+                className="w-full h-11 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-[#182026] transition-colors cursor-pointer"
+              >
+                + Quản lý nhóm & tài khoản trong mục Khác
+              </button>
+            </div>
+
+            {/* Desktop Detail Panel */}
+            <div className="hidden lg:block lg:col-span-7">
+              {renderDetailPanel()}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Mobile Account Detail Sheet */}
+      {mobileDetailOpen && activeAcc && (
+        <div
+          className="lg:hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end"
+          onClick={() => setMobileDetailOpen(false)}
+        >
+          <div
+            className="w-full bg-[#F7F8FA] dark:bg-[#0F1419] rounded-t-3xl max-h-[88dvh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex justify-center pt-2.5 pb-1 bg-white dark:bg-[#182026]">
+              <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700" />
+            </div>
+            <div className="flex items-center justify-between px-4 py-2.5 bg-white dark:bg-[#182026] border-b border-slate-200 dark:border-slate-800">
+              <span className="text-sm font-bold text-slate-900 dark:text-white">
+                Chi tiết & Chốt số dư
+              </span>
+              <button
+                type="button"
+                onClick={() => setMobileDetailOpen(false)}
+                className="w-8 h-8 rounded-full flex items-center justify-center text-slate-500 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-3 pb-safe">
+              {renderDetailPanel()}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
