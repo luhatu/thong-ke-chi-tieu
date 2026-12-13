@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BarChart3,
   BookOpen,
@@ -34,7 +34,54 @@ import { AccountsTab } from './components/AccountsTab';
 import { SettingsTab, ThemeMode } from './components/SettingsTab';
 import { TransactionModal } from './components/TransactionModal';
 
+class ErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { err: Error | null }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { err: null };
+  }
+  static getDerivedStateFromError(err: Error) {
+    return { err };
+  }
+  render() {
+    if (this.state.err) {
+      return (
+        <div className="min-h-dvh flex items-center justify-center p-6 bg-[#F7F8FA] dark:bg-[#0F1419] text-slate-900 dark:text-slate-100">
+          <div className="max-w-sm w-full bg-white dark:bg-[#182026] border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3 text-center">
+            <h2 className="text-base font-bold">Đã xảy ra lỗi hiển thị</h2>
+            <p className="text-xs text-slate-500 break-words">
+              {this.state.err.message}
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                LS.del('ctgd_boot');
+                LS.del('ctgd_demo_data');
+                window.location.reload();
+              }}
+              className="w-full h-10 rounded-xl bg-[#EF5350] text-white text-sm font-semibold cursor-pointer"
+            >
+              Xóa bộ nhớ đệm & tải lại
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function App() {
+  return (
+    <ErrorBoundary>
+      <AppInner />
+    </ErrorBoundary>
+  );
+}
+
+function AppInner() {
   const [secretKey, setSecretKey] = useState<string | null>(() => {
     const m = window.location.hash.match(/[#&]k=([A-Za-z0-9]{20,100})/);
     if (m) {
@@ -51,13 +98,25 @@ export default function App() {
       return LS.get<BootData | null>('ctgd_demo_data', null) || createDemoBootData();
     }
     const cache = LS.get<BootData | null>('ctgd_boot', null);
-    if (cache && cache.me && cache.users && cache.dm && cache.ver === '2.3') {
-      return { ...cache, dung: cache.dung || { tk: [], dm: [] } };
+    if (cache && cache.me && Array.isArray(cache.users) && Array.isArray(cache.dm) && cache.ver === '2.3') {
+      return {
+        ...cache,
+        tk: Array.isArray(cache.tk) ? cache.tk : [],
+        gd: Array.isArray(cache.gd) ? cache.gd : [],
+        cn: Array.isArray(cache.cn) ? cache.cn : [],
+        cs: Array.isArray(cache.cs) ? cache.cs : [],
+        tg: Array.isArray(cache.tg) ? cache.tg : [],
+        today: cache.today || today(),
+        dung: cache.dung || { tk: [], dm: [] },
+      };
     }
     return null;
   });
 
-  const [q, setQ] = useState<QueueItem[]>(() => LS.get('ctgd_q', []));
+  const [q, setQ] = useState<QueueItem[]>(() => {
+    const raw = LS.get<unknown>('ctgd_q', []);
+    return Array.isArray(raw) ? raw.filter((x) => x && x.a) : [];
+  });
   const [lastUsed, setLastUsed] = useState<
     Record<string, { acc?: string; dm?: string; to?: string }>
   >(() => LS.get('ctgd_last2', {}));

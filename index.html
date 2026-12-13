@@ -25,5 +25,15 @@
   <body class="bg-[#F7F8FA] text-slate-900 dark:bg-[#0F1419] dark:text-slate-100 antialiased selection:bg-rose-500/20">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
+    <script>
+      // Nếu repo được deploy trực tiếp lên GitHub Pages từ thư mục gốc (/),
+      // trình duyệt không biên dịch được /src/main.tsx -> tự chuyển sang bản tĩnh ./github-pages/index.html và giữ nguyên #k=...
+      setTimeout(function () {
+        if (!window.__APP_MOUNTED__ && !/\/github-pages\//.test(location.pathname)) {
+          var target = 'github-pages/index.html' + location.search + location.hash;
+          location.replace(target);
+        }
+      }, 350);
+    </script>
   </body>
 </html>
