@@ -213,53 +213,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     }
   }, [isOpen, editingTx, preset]);
 
-  if (!isOpen) return null;
-
-  const isReadOnly =
-    !!editingTx &&
-    (editingTx.nguoi_id !== D.me.id ||
-      !['chi', 'thu', 'chuyen', 'chuyen_di', 'chuyen_den'].includes(editingTx.loai));
-
-  const isDeletableSystem =
-    !!editingTx &&
-    editingTx.nguoi_id === D.me.id &&
-    ['dinh_gia_lai', 'mo_dau'].includes(editingTx.loai);
-
-  const pendingCn =
-    editingTx?.chuyen_id
-      ? D.cn.find((c) => c.id === editingTx.chuyen_id)
-      : undefined;
-
-  const isEditingFamilyTransfer =
-    !!editingTx &&
-    (editingTx.loai === 'chuyen_di' || editingTx.loai === 'chuyen_den');
-
-  const canCancelTransfer =
-    !!editingTx &&
-    editingTx.nguoi_id === D.me.id &&
-    editingTx.loai === 'chuyen_di' &&
-    pendingCn?.trang_thai === 'cho_xac_nhan';
-
   const isReceiveFromUser =
     mode === 'chuyen' && acc.startsWith('from_u:');
-  const sourceUser = isReceiveFromUser
-    ? D.users.find((u) => u.id === acc.slice(7))
-    : null;
   const selectedAcc = !isReceiveFromUser ? accById(D, acc) : null;
-  const selectedTo = to && !to.startsWith('u:') ? accById(D, to) : null;
-  const targetUser = to.startsWith('u:')
-    ? D.users.find((u) => u.id === to.slice(2))
-    : null;
-  const pendingFromSource = !editingTx && isReceiveFromUser && sourceUser
-    ? D.cn.filter(
-        (c) =>
-          c.tu_nguoi_id === sourceUser.id &&
-          c.den_nguoi_id === D.me.id &&
-          c.trang_thai === 'cho_xac_nhan'
-      )
-    : [];
-  const dualCurrency =
-    mode === 'chuyen' && !isReceiveFromUser && needAmt2(D, acc, to);
   const unit = selectedAcc?.tien_te === 'USD' ? 'USD' : 'k';
   const parsedAmt = numRaw(amt);
   const rate = usdRate(D);
@@ -288,6 +244,51 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       setSkipNotify(true);
     }
   }, [matchSignature]);
+
+  if (!isOpen) return null;
+
+  const isReadOnly =
+    !!editingTx &&
+    (editingTx.nguoi_id !== D.me.id ||
+      !['chi', 'thu', 'chuyen', 'chuyen_di', 'chuyen_den'].includes(editingTx.loai));
+
+  const isDeletableSystem =
+    !!editingTx &&
+    editingTx.nguoi_id === D.me.id &&
+    ['dinh_gia_lai', 'mo_dau'].includes(editingTx.loai);
+
+  const pendingCn =
+    editingTx?.chuyen_id
+      ? D.cn.find((c) => c.id === editingTx.chuyen_id)
+      : undefined;
+
+  const isEditingFamilyTransfer =
+    !!editingTx &&
+    (editingTx.loai === 'chuyen_di' || editingTx.loai === 'chuyen_den');
+
+  const canCancelTransfer =
+    !!editingTx &&
+    editingTx.nguoi_id === D.me.id &&
+    editingTx.loai === 'chuyen_di' &&
+    pendingCn?.trang_thai === 'cho_xac_nhan';
+
+  const sourceUser = isReceiveFromUser
+    ? D.users.find((u) => u.id === acc.slice(7))
+    : null;
+  const selectedTo = to && !to.startsWith('u:') ? accById(D, to) : null;
+  const targetUser = to.startsWith('u:')
+    ? D.users.find((u) => u.id === to.slice(2))
+    : null;
+  const pendingFromSource = !editingTx && isReceiveFromUser && sourceUser
+    ? D.cn.filter(
+        (c) =>
+          c.tu_nguoi_id === sourceUser.id &&
+          c.den_nguoi_id === D.me.id &&
+          c.trang_thai === 'cho_xac_nhan'
+      )
+    : [];
+  const dualCurrency =
+    mode === 'chuyen' && !isReceiveFromUser && needAmt2(D, acc, to);
 
   const shiftDate = (delta: number) => {
     const p = ngay.split('-').map(Number);
