@@ -77,6 +77,12 @@ export const accName = (D: BootData, a?: Account | null) => {
   return dup ? grpName(D, a) + ' › ' + a.ten : a.ten;
 };
 
+export const accFullName = (D: BootData, a?: Account | null) => {
+  if (!a) return '?';
+  const g = grpName(D, a);
+  return g ? `${g} › ${a.ten}` : a.ten;
+};
+
 export const catLabel = (D: BootData, id: string) => {
   const d = dmById(D, id);
   if (!d) return '?';

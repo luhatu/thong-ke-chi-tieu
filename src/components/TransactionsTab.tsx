@@ -20,7 +20,7 @@ import {
 import {
   accById,
   accColor,
-  accName,
+  accFullName,
   byTT,
   catColor,
   catLabel,
@@ -89,7 +89,8 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
           const hay = [
             t.ghi_chu,
             t.danh_muc_id ? catLabel(D, t.danh_muc_id) : '',
-            accName(D, accById(D, t.tai_khoan_id)),
+            accFullName(D, accById(D, t.tai_khoan_id)),
+            uname(D, t.nguoi_id),
           ]
             .join(' ')
             .toLowerCase();
@@ -169,8 +170,8 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
     const den = accById(D, t.tai_khoan_den_id);
     const cn = t.chuyen_id ? D.cn.find((c) => c.id === t.chuyen_id) : undefined;
     const unit = acc?.tien_te === 'USD' ? '$' : 'k';
-    const accLabel = accName(D, acc);
-    const userTag = who === 'all' || t.nguoi_id !== D.me.id ? uname(D, t.nguoi_id) : '';
+    const accLabel = accFullName(D, acc);
+    const userTag = uname(D, t.nguoi_id);
 
     let title = '';
     let subtitleParts: string[] = [];
@@ -191,7 +192,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
       amountStr = '+' + amountStr;
       amountClass = 'text-[#2563EB] dark:text-[#60A5FA]';
     } else if (t.loai === 'chuyen') {
-      title = `${accLabel} → ${accName(D, den)}`;
+      title = `${accLabel} → ${accFullName(D, den)}`;
       subtitleParts = ['Chuyển khoản', userTag, t.ghi_chu, t._p ? 'chờ gửi' : ''];
       amountStr =
         fmt(t.so_tien_nguyen_te) +
@@ -203,6 +204,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
       title = `Chuyển cho ${cn ? uname(D, cn.den_nguoi_id) : '?'}`;
       subtitleParts = [
         accLabel,
+        userTag,
         cn?.trang_thai === 'cho_xac_nhan' ? 'chờ xác nhận' : '',
         t.ghi_chu,
       ];
@@ -210,12 +212,12 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
       amountClass = 'text-[#E53935] dark:text-[#FF6B6B]';
     } else if (t.loai === 'chuyen_den') {
       title = `Nhận từ ${cn ? uname(D, cn.tu_nguoi_id) : '?'}`;
-      subtitleParts = [accLabel, t.ghi_chu];
+      subtitleParts = [accLabel, userTag, t.ghi_chu];
       amountStr = '+' + amountStr;
       amountClass = 'text-[#2563EB] dark:text-[#60A5FA]';
     } else if (t.loai === 'chuyen_hoan') {
       title = 'Hoàn tiền chuyển';
-      subtitleParts = [accLabel, t.ghi_chu];
+      subtitleParts = [accLabel, userTag, t.ghi_chu];
       amountStr = '+' + amountStr;
       amountClass = 'text-[#2563EB] dark:text-[#60A5FA]';
     } else if (t.loai === 'mo_dau') {
@@ -286,7 +288,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
               <button
                 type="button"
                 onClick={() => onWhoChange('me')}
-                className={`px-3 h-8 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                className={`px-3 h-8 rounded-lg text-[13px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                   who === 'me'
                     ? 'bg-white dark:bg-[#182026] text-slate-900 dark:text-white shadow-xs'
                     : 'text-slate-500 dark:text-slate-400'
@@ -297,7 +299,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
               <button
                 type="button"
                 onClick={() => onWhoChange('all')}
-                className={`px-3 h-8 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                className={`px-3 h-8 rounded-lg text-[13px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                   who === 'all'
                     ? 'bg-white dark:bg-[#182026] text-slate-900 dark:text-white shadow-xs'
                     : 'text-slate-500 dark:text-slate-400'
@@ -331,30 +333,30 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                 setSubView('daily');
                 setSelectedCalDay(null);
               }}
-              className={`flex items-center gap-1.5 text-xs font-semibold pb-1 border-b-2 transition-colors cursor-pointer ${
+              className={`flex items-center gap-1.5 text-[13px] font-semibold pb-1 border-b-2 transition-colors cursor-pointer ${
                 subView === 'daily'
                   ? 'border-[#EF5350] text-[#EF5350]'
                   : 'border-transparent text-slate-500 dark:text-slate-400'
               }`}
             >
-              <List className="w-3.5 h-3.5" />
+              <List className="w-4 h-4" />
               Hàng ngày
             </button>
             <button
               type="button"
               onClick={() => setSubView('calendar')}
-              className={`flex items-center gap-1.5 text-xs font-semibold pb-1 border-b-2 transition-colors cursor-pointer ${
+              className={`flex items-center gap-1.5 text-[13px] font-semibold pb-1 border-b-2 transition-colors cursor-pointer ${
                 subView === 'calendar'
                   ? 'border-[#EF5350] text-[#EF5350]'
                   : 'border-transparent text-slate-500 dark:text-slate-400'
               }`}
             >
-              <CalendarDays className="w-3.5 h-3.5" />
+              <CalendarDays className="w-4 h-4" />
               Lịch
             </button>
           </div>
 
-          <span className="text-xs text-slate-400 tabular-nums">
+          <span className="text-[13px] text-slate-400 tabular-nums">
             {rows.length} giao dịch
           </span>
         </div>
@@ -369,7 +371,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Tìm ghi chú, danh mục, tài khoản..."
-                className="w-full h-9 pl-9 pr-8 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#EF5350]"
+                className="w-full h-9 pl-9 pr-8 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[13px] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#EF5350]"
               />
               {search && (
                 <button
@@ -385,19 +387,19 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
               <select
                 value={fltAcc}
                 onChange={(e) => setFltAcc(e.target.value)}
-                className="h-9 px-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200"
+                className="h-9 px-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[13px] text-slate-700 dark:text-slate-200"
               >
                 <option value="">Mọi tài khoản</option>
                 {allAccs.map((a) => (
                   <option key={a.id} value={a.id}>
-                    {accName(D, a)}
+                    {accFullName(D, a)}
                   </option>
                 ))}
               </select>
               <select
                 value={fltDm}
                 onChange={(e) => setFltDm(e.target.value)}
-                className="h-9 px-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200"
+                className="h-9 px-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[13px] text-slate-700 dark:text-slate-200"
               >
                 <option value="">Mọi nhóm</option>
                 {topCatsAll.map((d) => (
@@ -409,7 +411,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
               <select
                 value={fltLoai}
                 onChange={(e) => setFltLoai(e.target.value)}
-                className="h-9 px-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200"
+                className="h-9 px-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[13px] text-slate-700 dark:text-slate-200"
               >
                 <option value="">Mọi loại</option>
                 <option value="chi">Chi tiêu</option>
@@ -424,26 +426,26 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
       {/* Money Manager 3-Column Summary Strip */}
       <div className="grid grid-cols-3 bg-white dark:bg-[#182026] border-b border-slate-200 dark:border-slate-800 divide-x divide-slate-100 dark:divide-slate-800">
         <div className="py-2.5 px-3 text-center">
-          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+          <div className="text-[13px] text-slate-500 dark:text-slate-400">
             Thu nhập
           </div>
-          <div className="font-num text-sm font-bold text-[#2563EB] dark:text-[#60A5FA] truncate">
+          <div className="font-num text-[15px] font-bold text-[#2563EB] dark:text-[#60A5FA] truncate">
             {fmt(summary.thu)}k
           </div>
         </div>
         <div className="py-2.5 px-3 text-center">
-          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+          <div className="text-[13px] text-slate-500 dark:text-slate-400">
             Chi tiêu
           </div>
-          <div className="font-num text-sm font-bold text-[#E53935] dark:text-[#FF6B6B] truncate">
+          <div className="font-num text-[15px] font-bold text-[#E53935] dark:text-[#FF6B6B] truncate">
             {fmt(summary.chi)}k
           </div>
         </div>
         <div className="py-2.5 px-3 text-center">
-          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+          <div className="text-[13px] text-slate-500 dark:text-slate-400">
             Chênh lệch
           </div>
-          <div className="font-num text-sm font-bold text-slate-900 dark:text-white truncate">
+          <div className="font-num text-[15px] font-bold text-slate-900 dark:text-white truncate">
             {(summary.net > 0 ? '+' : summary.net < 0 ? '−' : '') +
               fmt(Math.abs(summary.net))}
             k
@@ -456,7 +458,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
         {/* Calendar View */}
         {subView === 'calendar' && (
           <div className="bg-white dark:bg-[#182026] border-b border-slate-200 dark:border-slate-800 p-3">
-            <div className="grid grid-cols-7 text-center text-[11px] font-semibold text-slate-400 pb-2">
+            <div className="grid grid-cols-7 text-center text-[13px] font-semibold text-slate-400 pb-2">
               {['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((w) => (
                 <div key={w}>{w}</div>
               ))}
@@ -464,7 +466,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
             <div className="grid grid-cols-7 gap-1">
               {calendarCells.map((c, idx) => {
                 if (!c.day || !c.ymd) {
-                  return <div key={idx} className="h-14" />;
+                  return <div key={idx} className="h-16" />;
                 }
                 const selected = selectedCalDay === c.ymd;
                 return (
@@ -474,22 +476,22 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                     onClick={() =>
                       setSelectedCalDay(selected ? null : c.ymd!)
                     }
-                    className={`h-14 p-1 rounded-xl flex flex-col items-center justify-start border text-center transition-colors cursor-pointer ${
+                    className={`h-16 p-1 rounded-xl flex flex-col items-center justify-start border text-center transition-colors cursor-pointer ${
                       selected
                         ? 'border-[#EF5350] bg-rose-50/70 dark:bg-rose-950/30'
                         : 'border-slate-100 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40'
                     }`}
                   >
-                    <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                    <span className="text-[13px] font-semibold text-slate-700 dark:text-slate-300">
                       {c.day}
                     </span>
                     {c.thu ? (
-                      <span className="font-num text-[10px] leading-tight text-[#2563EB] dark:text-[#60A5FA] truncate max-w-full">
+                      <span className="font-num text-xs leading-tight text-[#2563EB] dark:text-[#60A5FA] truncate max-w-full">
                         +{fmt(c.thu)}
                       </span>
                     ) : null}
                     {c.chi ? (
-                      <span className="font-num text-[10px] leading-tight text-[#E53935] dark:text-[#FF6B6B] truncate max-w-full">
+                      <span className="font-num text-xs leading-tight text-[#E53935] dark:text-[#FF6B6B] truncate max-w-full">
                         −{fmt(c.chi)}
                       </span>
                     ) : null}
@@ -498,7 +500,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
               })}
             </div>
             {selectedCalDay && (
-              <div className="mt-2.5 flex items-center justify-between text-xs text-slate-500 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <div className="mt-2.5 flex items-center justify-between text-[13px] text-slate-500 pt-2 border-t border-slate-100 dark:border-slate-800">
                 <span>Đang xem: {dayLabel(selectedCalDay)}</span>
                 <div className="flex items-center gap-3">
                   <button
@@ -525,7 +527,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
         <div className="max-w-3xl mx-auto p-3 sm:p-4 space-y-3">
           {!dayListToShow.length ? (
             <div className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 p-10 text-center">
-              <p className="text-sm text-slate-500 dark:text-slate-400">
+              <p className="text-[15px] text-slate-500 dark:text-slate-400">
                 {hasFilter
                   ? 'Không tìm thấy giao dịch phù hợp với bộ lọc.'
                   : 'Chưa có giao dịch nào trong tháng này.'}
@@ -539,10 +541,10 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
               >
                 {/* Day Header */}
                 <div className="flex items-center justify-between px-4 py-2.5 bg-slate-50/80 dark:bg-slate-900/50 border-b border-slate-100 dark:border-slate-800">
-                  <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                  <span className="text-[13px] font-bold text-slate-700 dark:text-slate-200">
                     {dayLabel(group.ngay)}
                   </span>
-                  <div className="flex items-center gap-3 font-num text-xs">
+                  <div className="flex items-center gap-3 font-num text-[13px]">
                     {group.thu > 0 && (
                       <span className="text-[#2563EB] dark:text-[#60A5FA] font-semibold">
                         +{fmt(group.thu)}k
@@ -568,7 +570,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                         className="w-full px-4 py-3 flex items-center gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors text-left cursor-pointer"
                       >
                         <div
-                          className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-white text-xs font-bold"
+                          className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-white text-[13px] font-bold"
                           style={{ backgroundColor: d.dotColor }}
                         >
                           {d.isTransfer ? (
@@ -578,21 +580,21 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                           )}
                         </div>
                         <div className="flex-1 min-w-0">
-                          <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                          <div className="text-[15px] font-semibold text-slate-900 dark:text-white truncate">
                             {d.title}
                           </div>
                           {d.subtitle && (
-                            <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                            <div className="text-[13px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
                               {d.subtitle}
                             </div>
                           )}
                         </div>
                         <div className="text-right shrink-0">
-                          <div className={`font-num text-sm font-bold ${d.amountClass}`}>
+                          <div className={`font-num text-[15px] font-bold ${d.amountClass}`}>
                             {d.amountStr}
                           </div>
                           {accById(D, t.tai_khoan_id)?.tien_te === 'USD' && (
-                            <div className="font-num text-[11px] text-slate-400">
+                            <div className="font-num text-[13px] text-slate-400">
                               ≈ {dong(t.so_tien_kvnd)}
                             </div>
                           )}

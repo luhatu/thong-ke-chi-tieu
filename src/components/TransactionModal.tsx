@@ -13,6 +13,7 @@ import { dateShort, dong, fmt, numRaw, today } from '../lib/format';
 import {
   accById,
   accColor,
+  accFullName,
   accName,
   byTT,
   catColor,
@@ -52,6 +53,7 @@ interface TransactionModalProps {
   onSaveEdit: (tx: Transaction, patch: Record<string, any>) => void;
   onDeleteTx: (tx: Transaction) => void;
   onCancelInternalTransfer: (cnId: string) => void;
+  onConfirmPendingTransfer?: (cnId: string, denTaiKhoanId: string) => void;
 }
 
 type PickerTarget = 'acc' | 'dm' | 'to' | null;
@@ -67,6 +69,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   onSaveEdit,
   onDeleteTx,
   onCancelInternalTransfer,
+  onConfirmPendingTransfer,
 }) => {
   const [mode, setMode] = useState<'chi' | 'thu' | 'chuyen'>('chi');
   const [ngay, setNgay] = useState(today());
@@ -93,15 +96,28 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     setAcc(chosenAcc);
 
     if (m === 'chuyen') {
-      const candidateTo = p?.to || L.to || '';
-      const validTo =
-        candidateTo &&
-        candidateTo !== chosenAcc &&
-        (candidateTo.startsWith('u:') ||
-          openAccs.some((a) => a.id === candidateTo))
-          ? candidateTo
-          : openAccs.find((a) => a.id !== chosenAcc)?.id || '';
-      setTo(validTo);
+      const firstVndAcc =
+        openAccs.find((a) => a.tien_te === 'VND')?.id || openAccs[0]?.id || '';
+      if (chosenAcc.startsWith('from_u:')) {
+        const candidateTo = p?.to || '';
+        const validVndTo =
+          candidateTo &&
+          !candidateTo.startsWith('u:') &&
+          accById(D, candidateTo)?.tien_te === 'VND'
+            ? candidateTo
+            : firstVndAcc;
+        setTo(validVndTo);
+      } else {
+        const candidateTo = p?.to || L.to || '';
+        const validTo =
+          candidateTo &&
+          candidateTo !== chosenAcc &&
+          (candidateTo.startsWith('u:') ||
+            openAccs.some((a) => a.id === candidateTo))
+            ? candidateTo
+            : openAccs.find((a) => a.id !== chosenAcc)?.id || '';
+        setTo(validTo);
+      }
       setDm('');
     } else {
       const tops = topCats(D, m);
@@ -169,12 +185,26 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     editingTx.loai === 'chuyen_di' &&
     pendingCn?.trang_thai === 'cho_xac_nhan';
 
-  const selectedAcc = accById(D, acc);
+  const isReceiveFromUser =
+    mode === 'chuyen' && !editingTx && acc.startsWith('from_u:');
+  const sourceUser = isReceiveFromUser
+    ? D.users.find((u) => u.id === acc.slice(7))
+    : null;
+  const selectedAcc = !isReceiveFromUser ? accById(D, acc) : null;
   const selectedTo = to && !to.startsWith('u:') ? accById(D, to) : null;
   const targetUser = to.startsWith('u:')
     ? D.users.find((u) => u.id === to.slice(2))
     : null;
-  const dualCurrency = mode === 'chuyen' && needAmt2(D, acc, to);
+  const pendingFromSource = isReceiveFromUser && sourceUser
+    ? D.cn.filter(
+        (c) =>
+          c.tu_nguoi_id === sourceUser.id &&
+          c.den_nguoi_id === D.me.id &&
+          c.trang_thai === 'cho_xac_nhan'
+      )
+    : [];
+  const dualCurrency =
+    mode === 'chuyen' && !isReceiveFromUser && needAmt2(D, acc, to);
   const unit = selectedAcc?.tien_te === 'USD' ? 'USD' : 'k';
   const parsedAmt = numRaw(amt);
   const rate = usdRate(D);
@@ -207,17 +237,28 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       return;
     }
     if (mode === 'chuyen') {
-      if (!to) {
-        setErr('Vui lòng chọn tài khoản hoặc người nhận.');
-        return;
-      }
-      if (to === acc) {
-        setErr('Tài khoản nguồn và đích phải khác nhau.');
-        return;
-      }
-      if (to.startsWith('u:') && selectedAcc?.tien_te !== 'VND') {
-        setErr('Chuyển cho người kia chỉ hỗ trợ tài khoản VND.');
-        return;
+      if (isReceiveFromUser) {
+        if (!to || to.startsWith('u:')) {
+          setErr('Vui lòng chọn tài khoản nhận của bạn.');
+          return;
+        }
+        if (selectedTo?.tien_te !== 'VND') {
+          setErr('Nhận từ thành viên gia đình chỉ hỗ trợ tài khoản VND.');
+          return;
+        }
+      } else {
+        if (!to) {
+          setErr('Vui lòng chọn tài khoản hoặc người nhận.');
+          return;
+        }
+        if (to === acc) {
+          setErr('Tài khoản nguồn và đích phải khác nhau.');
+          return;
+        }
+        if (to.startsWith('u:') && selectedAcc?.tien_te !== 'VND') {
+          setErr('Chuyển cho người kia chỉ hỗ trợ tài khoản VND.');
+          return;
+        }
       }
       let parsedAmt2: number | undefined;
       if (dualCurrency) {
@@ -289,7 +330,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       ? 'bg-[#EF5350] hover:bg-[#E53935]'
       : mode === 'thu'
       ? 'bg-[#2563EB] hover:bg-[#1D4ED8]'
-      : 'bg-slate-800 hover:bg-slate-900 dark:bg-slate-200 dark:text-slate-900';
+      : isReceiveFromUser || !!targetUser
+      ? 'bg-teal-700 hover:bg-teal-800'
+      : 'bg-slate-800 hover:bg-slate-900 dark:bg-teal-700 dark:hover:bg-teal-600';
 
   return (
     <div
@@ -331,7 +374,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           <div className="p-5 space-y-4 overflow-y-auto">
             <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/70 border border-slate-100 dark:border-slate-800 space-y-2">
               <div className="flex items-baseline justify-between">
-                <span className="text-xs font-medium text-slate-500">
+                <span className="text-[13px] font-medium text-slate-500">
                   {dateShort(editingTx.ngay)} · {uname(D, editingTx.nguoi_id)}
                 </span>
                 <span
@@ -351,7 +394,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     : 'k'}
                 </span>
               </div>
-              <div className="text-sm font-semibold text-slate-900 dark:text-white">
+              <div className="text-[15px] font-semibold text-slate-900 dark:text-white">
                 {editingTx.danh_muc_id
                   ? catLabel(D, editingTx.danh_muc_id)
                   : editingTx.loai === 'mo_dau'
@@ -368,13 +411,13 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     }`
                   : 'Hoàn lại tiền chuyển'}
               </div>
-              <div className="text-xs text-slate-500">
-                Tài khoản: {accName(D, accById(D, editingTx.tai_khoan_id))}
+              <div className="text-[13px] text-slate-500">
+                Tài khoản: {accFullName(D, accById(D, editingTx.tai_khoan_id))}
                 {editingTx.ghi_chu ? ` · ${editingTx.ghi_chu}` : ''}
               </div>
             </div>
 
-            <div className="p-3.5 rounded-xl bg-slate-100 dark:bg-slate-800/70 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+            <div className="p-3.5 rounded-xl bg-slate-100 dark:bg-slate-800/70 text-[13px] text-slate-600 dark:text-slate-300 leading-relaxed">
               {editingTx.nguoi_id !== D.me.id
                 ? `Đây là giao dịch do ${uname(
                     D,
@@ -437,7 +480,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                       type="button"
                       disabled={disabled}
                       onClick={() => handleModeSwitch(m)}
-                      className={`h-9 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                      className={`h-9 rounded-lg text-[13px] font-semibold transition-all cursor-pointer ${
                         active
                           ? `bg-white dark:bg-[#182026] shadow-xs ${activeText}`
                           : 'text-slate-500 dark:text-slate-400'
@@ -448,13 +491,91 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   );
                 })}
               </div>
+
+              {/* Quick direction switcher for internal / family transfers */}
+              {mode === 'chuyen' && !editingTx && otherUsers.length > 0 && (
+                <div className="mt-2 grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-900">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const vndAcc =
+                        openAccs.find((a) => a.tien_te === 'VND')?.id ||
+                        openAccs[0]?.id ||
+                        '';
+                      const nextAcc = isReceiveFromUser ? vndAcc : acc;
+                      setAcc(nextAcc);
+                      if (to.startsWith('u:') || to === nextAcc || !to) {
+                        setTo(openAccs.find((a) => a.id !== nextAcc)?.id || '');
+                      }
+                      setPicker(null);
+                    }}
+                    className={`h-9 rounded-lg text-[13px] font-semibold transition-all cursor-pointer truncate px-1 ${
+                      !isReceiveFromUser && !targetUser
+                        ? 'bg-white dark:bg-[#182026] text-slate-900 dark:text-white shadow-xs'
+                        : 'text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    Ví của tôi
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const vndAcc =
+                        openAccs.find((a) => a.tien_te === 'VND')?.id ||
+                        openAccs[0]?.id ||
+                        '';
+                      if (isReceiveFromUser || selectedAcc?.tien_te !== 'VND') {
+                        setAcc(vndAcc);
+                      }
+                      setTo('u:' + otherUsers[0].id);
+                      setPicker(otherUsers.length > 1 ? 'to' : null);
+                    }}
+                    className={`h-9 rounded-lg text-[13px] font-semibold transition-all cursor-pointer truncate px-1 ${
+                      !isReceiveFromUser && !!targetUser
+                        ? 'bg-teal-700 text-white shadow-xs'
+                        : 'text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    {otherUsers.length === 1
+                      ? `Chuyển cho ${otherUsers[0].ten}`
+                      : 'Chuyển thành viên'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const vndAcc =
+                        openAccs.find((a) => a.tien_te === 'VND')?.id ||
+                        openAccs[0]?.id ||
+                        '';
+                      setAcc('from_u:' + otherUsers[0].id);
+                      if (
+                        !to ||
+                        to.startsWith('u:') ||
+                        accById(D, to)?.tien_te !== 'VND'
+                      ) {
+                        setTo(vndAcc);
+                      }
+                      setPicker(otherUsers.length > 1 ? 'acc' : null);
+                    }}
+                    className={`h-9 rounded-lg text-[13px] font-semibold transition-all cursor-pointer truncate px-1 ${
+                      isReceiveFromUser
+                        ? 'bg-teal-700 text-white shadow-xs'
+                        : 'text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    {otherUsers.length === 1
+                      ? `Nhận từ ${otherUsers[0].ten}`
+                      : 'Nhận từ thành viên'}
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Scrollable Body */}
             <div className="flex-1 overflow-y-auto px-4 py-2 space-y-3">
               {/* Row 1: Date */}
               <div className="flex items-center justify-between py-2 border-b border-slate-100 dark:border-slate-800">
-                <span className="text-xs font-medium text-slate-500 w-24 shrink-0">
+                <span className="text-[13px] font-medium text-slate-500 w-24 shrink-0">
                   Ngày
                 </span>
                 <div className="flex items-center gap-1 flex-1 justify-end">
@@ -494,7 +615,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               {/* Row 2: Amount */}
               <div className="py-2 border-b border-slate-100 dark:border-slate-800">
                 <div className="flex items-center justify-between gap-3">
-                  <span className="text-xs font-medium text-slate-500 w-24 shrink-0">
+                  <span className="text-[13px] font-medium text-slate-500 w-24 shrink-0">
                     Số tiền
                   </span>
                   <div className="flex items-baseline gap-1.5 flex-1 justify-end">
@@ -518,8 +639,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     </span>
                   </div>
                 </div>
-                <div className="flex items-center justify-between mt-1.5">
-                  <span className="text-[11px] text-slate-400">
+                <div className="flex items-center justify-between mt-1.5 gap-2">
+                  <span className="text-[13px] text-slate-400">
                     {isFinite(parsedAmt) && parsedAmt > 0
                       ? unit === 'USD'
                         ? rate > 0
@@ -531,7 +652,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                       : 'Đơn vị USD'}
                   </span>
                   {!editingTx && unit === 'k' && (
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1 shrink-0">
                       {[50, 100, 500].map((v) => (
                         <button
                           key={v}
@@ -540,7 +661,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                             const cur = numRaw(amt);
                             setAmt(String((isFinite(cur) && cur > 0 ? cur : 0) + v));
                           }}
-                          className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                          className="px-2.5 py-1 rounded-md text-[13px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
                         >
                           +{v}k
                         </button>
@@ -556,17 +677,27 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 onClick={() => setPicker(picker === 'acc' ? null : 'acc')}
                 className="w-full flex items-center justify-between py-2.5 border-b border-slate-100 dark:border-slate-800 text-left cursor-pointer"
               >
-                <span className="text-xs font-medium text-slate-500 w-24 shrink-0">
-                  {mode === 'chuyen' ? 'Từ tài khoản' : 'Tài khoản'}
+                <span className="text-[13px] font-medium text-slate-500 w-24 shrink-0">
+                  {mode === 'chuyen'
+                    ? isReceiveFromUser
+                      ? 'Nhận từ'
+                      : 'Từ tài khoản'
+                    : 'Tài khoản'}
                 </span>
                 <div className="flex items-center gap-2 min-w-0">
                   <span
                     className="w-2.5 h-2.5 rounded-full shrink-0"
-                    style={{ backgroundColor: accColor(D, selectedAcc) }}
+                    style={{
+                      backgroundColor: sourceUser
+                        ? '#0F766E'
+                        : accColor(D, selectedAcc),
+                    }}
                   />
-                  <span className="text-sm font-semibold text-slate-900 dark:text-white truncate">
-                    {selectedAcc
-                      ? `${accName(D, selectedAcc)}${
+                  <span className="text-[15px] font-semibold text-slate-900 dark:text-white truncate">
+                    {sourceUser
+                      ? `Nhận từ ${sourceUser.ten}`
+                      : selectedAcc
+                      ? `${accFullName(D, selectedAcc)}${
                           selectedAcc.tien_te === 'USD' ? ' (USD)' : ''
                         }`
                       : 'Chọn tài khoản'}
@@ -577,6 +708,49 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               {/* Inline Visual Picker for Account */}
               {picker === 'acc' && (
                 <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 space-y-2.5">
+                  {mode === 'chuyen' && !editingTx && otherUsers.length > 0 && (
+                    <div>
+                      <div className="text-[13px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
+                        Nhận từ thành viên gia đình (chỉ VND)
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {otherUsers.map((u) => {
+                          const val = 'from_u:' + u.id;
+                          const active = acc === val;
+                          return (
+                            <button
+                              key={u.id}
+                              type="button"
+                              onClick={() => {
+                                setAcc(val);
+                                if (
+                                  !to ||
+                                  to.startsWith('u:') ||
+                                  accById(D, to)?.tien_te !== 'VND'
+                                ) {
+                                  setTo(
+                                    openAccs.find((x) => x.tien_te === 'VND')
+                                      ?.id ||
+                                      openAccs[0]?.id ||
+                                      ''
+                                  );
+                                }
+                                setPicker(null);
+                              }}
+                              className={`h-10 px-2.5 rounded-xl text-[13px] font-semibold flex items-center justify-center border transition-all cursor-pointer ${
+                                active
+                                  ? 'bg-teal-700 text-white border-teal-700'
+                                  : 'bg-white dark:bg-[#182026] text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800'
+                              }`}
+                            >
+                              ← Nhận từ {u.ten}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
                   {mainGroups.map((grp) => {
                     const kids = D.tk
                       .filter(
@@ -588,7 +762,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     if (!kids.length) return null;
                     return (
                       <div key={grp.id}>
-                        <div className="text-[11px] font-semibold text-slate-400 mb-1.5">
+                        <div className="text-[13px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
                           {grp.ten}
                         </div>
                         <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
@@ -600,7 +774,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                                 type="button"
                                 onClick={() => {
                                   setAcc(a.id);
-                                  if (mode === 'chuyen' && to === a.id) {
+                                  if (mode === 'chuyen' && (to === a.id || !to)) {
                                     const alt = openAccs.find(
                                       (x) => x.id !== a.id
                                     );
@@ -608,7 +782,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                                   }
                                   setPicker(null);
                                 }}
-                                className={`h-10 px-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 border transition-all truncate cursor-pointer ${
+                                className={`h-10 px-2.5 rounded-xl text-[13px] font-semibold flex items-center gap-2 border transition-all truncate cursor-pointer ${
                                   active
                                     ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
                                     : 'bg-white dark:bg-[#182026] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
@@ -640,16 +814,16 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     onClick={() => setPicker(picker === 'to' ? null : 'to')}
                     className="w-full flex items-center justify-between py-2.5 border-b border-slate-100 dark:border-slate-800 text-left cursor-pointer"
                   >
-                    <span className="text-xs font-medium text-slate-500 w-24 shrink-0">
-                      Đến
+                    <span className="text-[13px] font-medium text-slate-500 w-24 shrink-0">
+                      {isReceiveFromUser ? 'Vào tài khoản' : 'Đến'}
                     </span>
                     <div className="flex items-center gap-2 min-w-0">
                       <ArrowLeftRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                      <span className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                      <span className="text-[15px] font-semibold text-slate-900 dark:text-white truncate">
                         {targetUser
                           ? `Chuyển cho ${targetUser.ten}`
                           : selectedTo
-                          ? `${accName(D, selectedTo)}${
+                          ? `${accFullName(D, selectedTo)}${
                               selectedTo.tien_te === 'USD' ? ' (USD)' : ''
                             }`
                           : 'Chọn đích đến'}
@@ -665,13 +839,14 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                             (a) =>
                               a.parent_id === grp.id &&
                               a.id !== acc &&
+                              (!isReceiveFromUser || a.tien_te === 'VND') &&
                               (a.trang_thai === 'mo' || a.id === to)
                           )
                           .sort(byTT);
                         if (!kids.length) return null;
                         return (
                           <div key={grp.id}>
-                            <div className="text-[11px] font-semibold text-slate-400 mb-1.5">
+                            <div className="text-[13px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
                               {grp.ten}
                             </div>
                             <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
@@ -685,7 +860,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                                       setTo(a.id);
                                       setPicker(null);
                                     }}
-                                    className={`h-10 px-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 border transition-all truncate cursor-pointer ${
+                                    className={`h-10 px-2.5 rounded-xl text-[13px] font-semibold flex items-center gap-2 border transition-all truncate cursor-pointer ${
                                       active
                                         ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
                                         : 'bg-white dark:bg-[#182026] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
@@ -708,10 +883,10 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                           </div>
                         );
                       })}
-                      {!editingTx && otherUsers.length > 0 && (
+                      {!editingTx && !isReceiveFromUser && otherUsers.length > 0 && (
                         <div>
-                          <div className="text-[11px] font-semibold text-slate-400 mb-1.5">
-                            Thành viên gia đình (chỉ VND)
+                          <div className="text-[13px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
+                            Chuyển cho thành viên gia đình (chỉ VND)
                           </div>
                           <div className="grid grid-cols-2 gap-1.5">
                             {otherUsers.map((u) => {
@@ -725,13 +900,13 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                                     setTo(val);
                                     setPicker(null);
                                   }}
-                                  className={`h-10 px-2.5 rounded-xl text-xs font-semibold flex items-center justify-center border transition-all cursor-pointer ${
+                                  className={`h-10 px-2.5 rounded-xl text-[13px] font-semibold flex items-center justify-center border transition-all cursor-pointer ${
                                     active
                                       ? 'bg-teal-700 text-white border-teal-700'
                                       : 'bg-white dark:bg-[#182026] text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800'
                                   }`}
                                 >
-                                  → {u.ten}
+                                  → Chuyển cho {u.ten}
                                 </button>
                               );
                             })}
@@ -741,9 +916,45 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     </div>
                   )}
 
+                  {isReceiveFromUser && pendingFromSource.length > 0 && (
+                    <div className="p-3 rounded-2xl bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 space-y-2">
+                      <div className="text-[13px] font-semibold text-teal-800 dark:text-teal-200">
+                        {sourceUser?.ten} đã gửi sẵn {pendingFromSource.length} khoản đang chờ bạn nhận:
+                      </div>
+                      {pendingFromSource.map((c) => (
+                        <div
+                          key={c.id}
+                          className="flex items-center justify-between gap-2 bg-white dark:bg-[#182026] rounded-xl p-2.5 border border-teal-100 dark:border-teal-900"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-num text-[15px] font-bold text-teal-700 dark:text-teal-300">
+                              +{fmt(c.so_tien_kvnd)}k
+                            </div>
+                            <div className="text-[13px] text-slate-500 truncate">
+                              {dateShort(c.ngay)}
+                              {c.ghi_chu ? ` · ${c.ghi_chu}` : ''}
+                            </div>
+                          </div>
+                          {onConfirmPendingTransfer && selectedTo && (
+                            <button
+                              type="button"
+                              onClick={() => onConfirmPendingTransfer(c.id, selectedTo.id)}
+                              className="h-9 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[13px] font-semibold shrink-0 cursor-pointer"
+                            >
+                              Nhận vào {accName(D, selectedTo)}
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                      <div className="text-[13px] text-teal-700/80 dark:text-teal-300/80">
+                        Hoặc nhập số tiền bên trên rồi bấm Lưu để ghi trực tiếp khoản mới nhận.
+                      </div>
+                    </div>
+                  )}
+
                   {dualCurrency && (
                     <div className="flex items-center justify-between py-2 border-b border-slate-100 dark:border-slate-800">
-                      <span className="text-xs font-medium text-slate-500 w-24 shrink-0">
+                      <span className="text-[13px] font-medium text-slate-500 w-24 shrink-0">
                         Số tiền nhận
                       </span>
                       <div className="flex items-baseline gap-1.5 flex-1 justify-end">
@@ -755,7 +966,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                           placeholder="0"
                           className="font-num text-right text-lg font-bold w-full bg-transparent text-slate-900 dark:text-white focus:outline-none"
                         />
-                        <span className="text-xs font-semibold text-slate-500">
+                        <span className="text-[13px] font-semibold text-slate-500">
                           {selectedTo?.tien_te === 'USD' ? 'USD' : 'k'}
                         </span>
                       </div>
@@ -769,7 +980,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     onClick={() => setPicker(picker === 'dm' ? null : 'dm')}
                     className="w-full flex items-center justify-between py-2.5 border-b border-slate-100 dark:border-slate-800 text-left cursor-pointer"
                   >
-                    <span className="text-xs font-medium text-slate-500 w-24 shrink-0">
+                    <span className="text-[13px] font-medium text-slate-500 w-24 shrink-0">
                       Danh mục
                     </span>
                     <div className="flex items-center gap-2 min-w-0">
@@ -777,7 +988,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                         className="w-2.5 h-2.5 rounded-full shrink-0"
                         style={{ backgroundColor: catColor(D, dm) }}
                       />
-                      <span className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                      <span className="text-[15px] font-semibold text-slate-900 dark:text-white truncate">
                         {dm ? catLabel(D, dm) : 'Chọn danh mục'}
                       </span>
                     </div>
@@ -797,7 +1008,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                         const color = catColor(D, top.id);
                         return (
                           <div key={top.id}>
-                            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-400 mb-1.5">
+                            <div className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
                               <span
                                 className="w-2 h-2 rounded-full"
                                 style={{ backgroundColor: color }}
@@ -812,7 +1023,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                                     setDm(top.id);
                                     setPicker(null);
                                   }}
-                                  className={`h-10 px-2.5 rounded-xl text-xs font-semibold border truncate cursor-pointer ${
+                                  className={`h-10 px-2.5 rounded-xl text-[13px] font-semibold border truncate cursor-pointer ${
                                     dm === top.id
                                       ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
                                       : 'bg-white dark:bg-[#182026] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
@@ -829,7 +1040,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                                     setDm(sub.id);
                                     setPicker(null);
                                   }}
-                                  className={`h-10 px-2.5 rounded-xl text-xs font-semibold border truncate cursor-pointer ${
+                                  className={`h-10 px-2.5 rounded-xl text-[13px] font-semibold border truncate cursor-pointer ${
                                     dm === sub.id
                                       ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
                                       : 'bg-white dark:bg-[#182026] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
@@ -849,7 +1060,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
 
               {/* Row 5: Note */}
               <div className="flex items-center justify-between gap-3 py-2 border-b border-slate-100 dark:border-slate-800">
-                <span className="text-xs font-medium text-slate-500 w-24 shrink-0">
+                <span className="text-[13px] font-medium text-slate-500 w-24 shrink-0">
                   Ghi chú
                 </span>
                 <input
@@ -858,18 +1069,18 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
                   placeholder="Thêm ghi chú (tùy chọn)..."
-                  className="flex-1 text-right text-sm text-slate-900 dark:text-slate-100 bg-transparent focus:outline-none placeholder:text-slate-400"
+                  className="flex-1 text-right text-[15px] text-slate-900 dark:text-slate-100 bg-transparent focus:outline-none placeholder:text-slate-400"
                 />
               </div>
 
               {preset?.cs && (
-                <div className="text-xs text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 rounded-xl">
+                <div className="text-[13px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 rounded-xl">
                   Khoản này sẽ được gắn trực tiếp vào điểm chốt số dư để xử lý độ lệch.
                 </div>
               )}
 
               {err && (
-                <div className="text-xs font-medium text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 px-3 py-2 rounded-xl">
+                <div className="text-[13px] font-medium text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 px-3 py-2 rounded-xl">
                   {err}
                 </div>
               )}

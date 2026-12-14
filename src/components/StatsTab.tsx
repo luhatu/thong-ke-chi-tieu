@@ -122,7 +122,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
             <button
               type="button"
               onClick={() => onWhoChange('me')}
-              className={`px-3 h-8 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              className={`px-3 h-8 rounded-lg text-[13px] font-semibold transition-colors cursor-pointer ${
                 who === 'me'
                   ? 'bg-white dark:bg-[#182026] text-slate-900 dark:text-white shadow-xs'
                   : 'text-slate-500 dark:text-slate-400'
@@ -133,7 +133,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
             <button
               type="button"
               onClick={() => onWhoChange('all')}
-              className={`px-3 h-8 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              className={`px-3 h-8 rounded-lg text-[13px] font-semibold transition-colors cursor-pointer ${
                 who === 'all'
                   ? 'bg-white dark:bg-[#182026] text-slate-900 dark:text-white shadow-xs'
                   : 'text-slate-500 dark:text-slate-400'
@@ -148,7 +148,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
           <button
             type="button"
             onClick={() => setKind('chi')}
-            className={`h-9 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+            className={`h-9 rounded-lg text-[13px] font-semibold transition-colors cursor-pointer ${
               kind === 'chi'
                 ? 'bg-white dark:bg-[#182026] text-[#EF5350] shadow-xs'
                 : 'text-slate-500 dark:text-slate-400'
@@ -159,7 +159,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
           <button
             type="button"
             onClick={() => setKind('thu')}
-            className={`h-9 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+            className={`h-9 rounded-lg text-[13px] font-semibold transition-colors cursor-pointer ${
               kind === 'thu'
                 ? 'bg-white dark:bg-[#182026] text-[#2563EB] shadow-xs'
                 : 'text-slate-500 dark:text-slate-400'
@@ -201,7 +201,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                 ))}
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-4">
-                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                <span className="text-[13px] font-medium text-slate-500 dark:text-slate-400">
                   {kind === 'chi' ? 'Tổng chi' : 'Tổng thu'}
                 </span>
                 <span
@@ -213,13 +213,13 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                 >
                   {fmt(total)}k
                 </span>
-                <span className="font-num text-[11px] text-slate-400">
+                <span className="font-num text-[13px] text-slate-400">
                   {dong(total)}
                 </span>
               </div>
             </div>
 
-            <label className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800 w-full flex items-center gap-2.5 text-xs text-slate-600 dark:text-slate-400 cursor-pointer">
+            <label className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800 w-full flex items-center gap-2.5 text-[13px] text-slate-600 dark:text-slate-400 cursor-pointer">
               <input
                 type="checkbox"
                 checked={includeAdj}
@@ -233,16 +233,16 @@ export const StatsTab: React.FC<StatsTabProps> = ({
           {/* Ranked Breakdown Card */}
           <div className="lg:col-span-7 bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
             <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+              <h2 className="text-[15px] font-bold text-slate-900 dark:text-white">
                 Chi tiết theo nhóm
               </h2>
-              <span className="text-xs text-slate-400">
+              <span className="text-[13px] text-slate-400">
                 Chạm nhóm để xem mục con
               </span>
             </div>
 
             {!groups.length ? (
-              <div className="p-10 text-center text-sm text-slate-500 dark:text-slate-400">
+              <div className="p-10 text-center text-[15px] text-slate-500 dark:text-slate-400">
                 Chưa có dữ liệu {kind === 'chi' ? 'chi tiêu' : 'thu nhập'} trong
                 tháng này.
               </div>
@@ -272,15 +272,15 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                               className="w-3 h-3 rounded-full shrink-0"
                               style={{ backgroundColor: g.color }}
                             />
-                            <span className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                            <span className="text-[15px] font-semibold text-slate-900 dark:text-white truncate">
                               {g.name}
                             </span>
-                            <span className="font-num text-xs text-slate-400 shrink-0">
+                            <span className="font-num text-[13px] text-slate-400 shrink-0">
                               {g.pct.toFixed(1)}%
                             </span>
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">
-                            <span className="font-num text-sm font-bold text-slate-900 dark:text-white">
+                            <span className="font-num text-[15px] font-bold text-slate-900 dark:text-white">
                               {fmt(g.sum)}k
                             </span>
                             {hasMultipleSubs && (
@@ -308,7 +308,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                           {g.subs.map((sub) => (
                             <div
                               key={sub.id}
-                              className="px-4 py-2 pl-10 flex items-center justify-between text-xs"
+                              className="px-4 py-2.5 pl-10 flex items-center justify-between text-[13px]"
                             >
                               <span className="text-slate-600 dark:text-slate-300">
                                 {sub.name}

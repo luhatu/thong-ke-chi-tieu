@@ -53,7 +53,7 @@ if (inlinedScripts.length) {
 for (const outDir of outDirs) {
   fs.mkdirSync(outDir, { recursive: true });
   fs.writeFileSync(path.join(outDir, 'index.html'), html, 'utf8');
-  for (const asset of ['config.js', 'icon.png']) {
+  for (const asset of ['config.js', 'icon.png', 'Code.gs']) {
     const srcPath = path.join(root, 'public', asset);
     if (fs.existsSync(srcPath)) {
       fs.copyFileSync(srcPath, path.join(outDir, asset));

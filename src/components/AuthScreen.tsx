@@ -58,7 +58,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
         <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed mb-5">
           Mở ứng dụng bằng đường link riêng có chứa{' '}
-          <code className="font-num text-xs bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded">
+          <code className="font-num text-[13px] bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded">
             #k=...
           </code>{' '}
           hoặc dán đường link / mã bí mật của bạn vào bên dưới.
@@ -66,7 +66,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
         <form onSubmit={handleSubmit} className="space-y-3">
           <div>
-            <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
+            <label className="block text-[13px] font-medium text-slate-500 dark:text-slate-400 mb-1.5">
               Link riêng hoặc mã bí mật
             </label>
             <div className="relative">
@@ -79,7 +79,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 className="w-full h-11 pl-10 pr-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#EF5350]"
               />
             </div>
-            {err && <p className="mt-1.5 text-xs text-red-600 dark:text-red-400">{err}</p>}
+            {err && <p className="mt-1.5 text-[13px] text-red-600 dark:text-red-400">{err}</p>}
           </div>
 
           <button

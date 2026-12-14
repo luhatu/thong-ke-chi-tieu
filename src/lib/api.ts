@@ -489,6 +489,42 @@ export function demoExecute(
         },
       ];
     }
+  } else if (action === 'cn.receive') {
+    const n = r1(Number(p.so_tien));
+    const ngay = p.ngay || today();
+    const cnRow = {
+      id: p.id,
+      ngay,
+      tu_nguoi_id: p.tu_nguoi_id,
+      tu_tai_khoan_id: '',
+      den_nguoi_id: next.me.id,
+      den_tai_khoan_id: p.den_tai_khoan_id,
+      so_tien_kvnd: n,
+      trang_thai: 'da_xac_nhan' as const,
+      ly_do: '',
+      ghi_chu: p.ghi_chu || '',
+      cap_nhat_luc: new Date().toISOString(),
+    };
+    const txRow: Transaction = {
+      id: p.id + '-n',
+      ngay,
+      nguoi_id: next.me.id,
+      loai: 'chuyen_den',
+      tai_khoan_id: p.den_tai_khoan_id,
+      tai_khoan_den_id: '',
+      danh_muc_id: '',
+      so_tien_kvnd: n,
+      so_tien_nguyen_te: n,
+      so_tien_den: null,
+      ghi_chu: cnRow.ghi_chu,
+      chuyen_id: p.id,
+      doi_soat_id: '',
+      la_dieu_chinh: 0,
+      trang_thai: 'ok',
+      tao_luc: new Date().toISOString(),
+    };
+    pt.ChuyenNoiBo = [cnRow];
+    pt.SoGiaoDich = [txRow];
   } else if (action === 'cn.cancel') {
     const cn = next.cn.find((x) => x.id === p.id);
     if (cn) {

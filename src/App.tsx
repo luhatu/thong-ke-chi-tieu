@@ -185,7 +185,7 @@ function AppInner() {
   };
 
   const handleApiErr = useCallback(
-    (e: ApiError, quiet = false) => {
+    (e: ApiError, quiet = false, action?: string) => {
       if (e.net) {
         setOffline(true);
         if (!quiet)
@@ -195,6 +195,13 @@ function AppInner() {
       if (e.c === 'auth') {
         setAuthError(e.e);
         setD(null);
+        return;
+      }
+      if (action === 'cn.receive' && e.e && e.e.includes('Hành động không hợp lệ')) {
+        showToast(
+          'Cần cập nhật file Code.gs mới lên Google Apps Script (Deploy › New version) để dùng tính năng nhận tiền trực tiếp.',
+          'er'
+        );
         return;
       }
       showToast(e.e || 'Có lỗi xảy ra.', 'er');
@@ -372,7 +379,7 @@ function AppInner() {
       });
       return res;
     } catch (err: any) {
-      handleApiErr(err);
+      handleApiErr(err, false, action);
       return null;
     }
   };
@@ -391,16 +398,39 @@ function AppInner() {
     }
   ) => {
     if (!D) return;
-    const nextLast = {
-      ...lastUsed,
-      [mode]:
-        mode === 'chuyen'
-          ? { acc: p.acc, to: p.to }
-          : { acc: p.acc, dm: p.dm },
-    };
-    setLastUsed(nextLast);
-    LS.set('ctgd_last2', nextLast);
+    if (!(mode === 'chuyen' && p.acc.startsWith('from_u:'))) {
+      const nextLast = {
+        ...lastUsed,
+        [mode]:
+          mode === 'chuyen'
+            ? { acc: p.acc, to: p.to }
+            : { acc: p.acc, dm: p.dm },
+      };
+      setLastUsed(nextLast);
+      LS.set('ctgd_last2', nextLast);
+    }
     setTxModalOpen(false);
+
+    if (mode === 'chuyen' && p.acc.startsWith('from_u:')) {
+      const uid = p.acc.slice(7);
+      await flush();
+      const res = await runOnline('cn.receive', {
+        id: nid('n'),
+        ngay: p.ngay,
+        tu_nguoi_id: uid,
+        den_tai_khoan_id: p.to,
+        so_tien: p.amt,
+        ghi_chu: p.note,
+      });
+      if (res) {
+        showToast(
+          `Đã ghi nhận ${fmt(p.amt)}k từ ${uname(D, uid)}.`,
+          'ok'
+        );
+        loadBcNet();
+      }
+      return;
+    }
 
     if (mode === 'chuyen' && p.to.startsWith('u:')) {
       const uid = p.to.slice(2);
@@ -620,10 +650,10 @@ function AppInner() {
             className="w-9 h-9 rounded-xl border border-slate-200 dark:border-slate-700"
           />
           <div className="min-w-0">
-            <div className="text-sm font-bold text-slate-900 dark:text-white truncate">
+            <div className="text-[15px] font-bold text-slate-900 dark:text-white truncate">
               Thống kê chi tiêu
             </div>
-            <div className="text-xs text-slate-500 truncate">
+            <div className="text-[13px] text-slate-500 truncate">
               {D.me.ten}
               {isDemo ? ' · Dùng thử' : ''}
             </div>
@@ -668,7 +698,7 @@ function AppInner() {
         </nav>
 
         {(offline || q.length > 0) && (
-          <div className="m-3 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60 text-xs text-amber-800 dark:text-amber-200 flex items-center gap-2">
+          <div className="m-3 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60 text-[13px] text-amber-800 dark:text-amber-200 flex items-center gap-2">
             <WifiOff className="w-4 h-4 shrink-0" />
             <span>
               {offline ? 'Ngoại tuyến' : 'Đang đồng bộ'} · {q.length} chờ gửi
@@ -681,7 +711,7 @@ function AppInner() {
       <div className="flex-1 flex flex-col min-w-0 min-h-0 relative">
         {/* Compact Mobile Offline Banner (only shown when actually offline/pending) */}
         {(offline || q.length > 0) && (
-          <div className="lg:hidden bg-amber-50 dark:bg-amber-950/50 border-b border-amber-200 dark:border-amber-900 px-4 py-1.5 text-[11px] font-medium text-amber-800 dark:text-amber-200 flex items-center justify-between">
+          <div className="lg:hidden bg-amber-50 dark:bg-amber-950/50 border-b border-amber-200 dark:border-amber-900 px-4 py-1.5 text-[13px] font-medium text-amber-800 dark:text-amber-200 flex items-center justify-between">
             <span className="flex items-center gap-1.5">
               <WifiOff className="w-3.5 h-3.5" />
               {offline ? 'Đang ngoại tuyến' : 'Đang đồng bộ...'}
@@ -839,7 +869,7 @@ function AppInner() {
                 }`}
               >
                 <Icon className="w-5 h-5" />
-                <span className="text-[11px] font-semibold tracking-tight">
+                <span className="text-[13px] font-semibold tracking-tight">
                   {item.label}
                 </span>
               </button>
@@ -872,6 +902,19 @@ function AppInner() {
             reloadBoot(true);
           }
         }}
+        onConfirmPendingTransfer={async (cnId, denAccId) => {
+          setTxModalOpen(false);
+          setEditingTx(null);
+          const res = await runOnline('cn.confirm', {
+            id: cnId,
+            den_tai_khoan_id: denAccId,
+          });
+          if (res) {
+            showToast('Đã xác nhận nhận khoản chuyển.', 'ok');
+            reloadBoot(true);
+            loadBcNet();
+          }
+        }}
       />
 
       {/* Toast with Undo */}
@@ -892,7 +935,7 @@ function AppInner() {
                   toast.action!.onClick();
                   setToast(null);
                 }}
-                className={`font-bold text-xs uppercase tracking-wide cursor-pointer ${
+                className={`font-bold text-[13px] uppercase tracking-wide cursor-pointer ${
                   toast.cls === 'er'
                     ? 'text-white'
                     : 'text-rose-400 dark:text-rose-600'
