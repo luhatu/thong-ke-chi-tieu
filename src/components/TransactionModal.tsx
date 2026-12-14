@@ -9,7 +9,15 @@ import {
   X,
 } from 'lucide-react';
 import { BootData, DraftPreset, Transaction } from '../types';
-import { dateShort, dong, fmt, numRaw, today } from '../lib/format';
+import {
+  dateShort,
+  dayLabel,
+  dong,
+  fmt,
+  numRaw,
+  shiftMonth,
+  today,
+} from '../lib/format';
 import {
   accById,
   accColor,
@@ -56,7 +64,7 @@ interface TransactionModalProps {
   onConfirmPendingTransfer?: (cnId: string, denTaiKhoanId: string) => void;
 }
 
-type PickerTarget = 'acc' | 'dm' | 'to' | null;
+type PickerTarget = 'acc' | 'dm' | 'to' | 'date' | null;
 
 export const TransactionModal: React.FC<TransactionModalProps> = ({
   D,
@@ -73,6 +81,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
 }) => {
   const [mode, setMode] = useState<'chi' | 'thu' | 'chuyen'>('chi');
   const [ngay, setNgay] = useState(today());
+  const [calMonth, setCalMonth] = useState(today().slice(0, 7));
   const [amt, setAmt] = useState('');
   const [amt2, setAmt2] = useState('');
   const [acc, setAcc] = useState('');
@@ -129,7 +138,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       setDm(p?.dm || defDm);
       setTo('');
     }
-    setNgay(p?.ngay || today());
+    const d = p?.ngay || today();
+    setNgay(d);
+    setCalMonth(d.slice(0, 7));
     setAmt(p?.amt || '');
     setAmt2(p?.amt2 || '');
     setNote(p?.note || '');
@@ -149,6 +160,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           : 'chi';
       setMode(m);
       setNgay(editingTx.ngay);
+      setCalMonth(editingTx.ngay.slice(0, 7));
       setAmt(String(editingTx.so_tien_nguyen_te));
       setAmt2(editingTx.so_tien_den != null ? String(editingTx.so_tien_den) : '');
       setAcc(editingTx.tai_khoan_id);
@@ -214,8 +226,21 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     const next = new Date(Date.UTC(p[0], p[1] - 1, p[2] + delta))
       .toISOString()
       .slice(0, 10);
-    if (next <= today() && next >= '2000-01-01') setNgay(next);
+    if (next <= today() && next >= '2000-01-01') {
+      setNgay(next);
+      setCalMonth(next.slice(0, 7));
+    }
   };
+
+  const todayStr = today();
+  const yestStr = new Date(Date.parse(todayStr) - 864e5).toISOString().slice(0, 10);
+  const [calY, calM] = calMonth.split('-').map(Number);
+  const calFirstUtc = new Date(Date.UTC(calY, calM - 1, 1));
+  const calDaysInMonth = new Date(Date.UTC(calY, calM, 0)).getUTCDate();
+  const calStartOffset = (calFirstUtc.getUTCDay() + 6) % 7;
+  const calCells: (number | null)[] = [];
+  for (let i = 0; i < calStartOffset; i++) calCells.push(null);
+  for (let d = 1; d <= calDaysInMonth; d++) calCells.push(d);
 
   const handleModeSwitch = (m: 'chi' | 'thu' | 'chuyen') => {
     if (editingTx) return;
@@ -574,42 +599,151 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             {/* Scrollable Body */}
             <div className="flex-1 overflow-y-auto px-4 py-2 space-y-3">
               {/* Row 1: Date */}
-              <div className="flex items-center justify-between py-2 border-b border-slate-100 dark:border-slate-800">
-                <span className="text-[13px] font-medium text-slate-500 w-24 shrink-0">
-                  Ngày
-                </span>
-                <div className="flex items-center gap-1 flex-1 justify-end">
-                  <button
-                    type="button"
-                    onClick={() => shiftDate(-1)}
-                    aria-label="Ngày trước"
-                    className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-                  <label className="relative flex items-center gap-1.5 px-2.5 h-8 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-800 dark:text-slate-200 cursor-pointer">
-                    <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                    <span>
-                      {ngay === today() ? `Hôm nay (${dateShort(ngay)})` : dateShort(ngay)}
-                    </span>
-                    <input
-                      type="date"
-                      max={today()}
-                      value={ngay}
-                      onChange={(e) => e.target.value && setNgay(e.target.value)}
-                      className="absolute inset-0 opacity-0 cursor-pointer"
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => shiftDate(1)}
-                    disabled={ngay >= today()}
-                    aria-label="Ngày sau"
-                    className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
+              <div className="py-2 border-b border-slate-100 dark:border-slate-800 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[13px] font-medium text-slate-500 w-24 shrink-0">
+                    Ngày
+                  </span>
+                  <div className="flex items-center gap-1 flex-1 justify-end">
+                    <button
+                      type="button"
+                      onClick={() => shiftDate(-1)}
+                      aria-label="Ngày trước"
+                      className="w-8 h-9 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCalMonth(ngay.slice(0, 7));
+                        setPicker(picker === 'date' ? null : 'date');
+                      }}
+                      className={`w-[152px] h-9 px-2.5 rounded-lg border text-[14px] font-semibold flex items-center justify-center gap-1.5 shrink-0 tabular-nums transition-colors cursor-pointer ${
+                        picker === 'date'
+                          ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
+                          : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600'
+                      }`}
+                    >
+                      <Calendar className="w-3.5 h-3.5 opacity-70 shrink-0" />
+                      <span className="truncate">
+                        {ngay === todayStr
+                          ? `Hôm nay (${dateShort(ngay)})`
+                          : ngay.slice(0, 4) !== todayStr.slice(0, 4)
+                          ? dateShort(ngay)
+                          : dayLabel(ngay)}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => shiftDate(1)}
+                      disabled={ngay >= todayStr}
+                      aria-label="Ngày sau"
+                      className="w-8 h-9 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer shrink-0"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
+
+                {picker === 'date' && (
+                  <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setCalMonth(shiftMonth(calMonth, -1))}
+                          aria-label="Tháng trước"
+                          className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 cursor-pointer"
+                        >
+                          <ChevronLeft className="w-4 h-4" />
+                        </button>
+                        <span className="text-[14px] font-bold text-slate-900 dark:text-white tabular-nums min-w-[92px] text-center">
+                          Tháng {calM}/{calY}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={calMonth >= todayStr.slice(0, 7)}
+                          onClick={() => setCalMonth(shiftMonth(calMonth, 1))}
+                          aria-label="Tháng sau"
+                          className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
+                        >
+                          <ChevronRight className="w-4 h-4" />
+                        </button>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setNgay(yestStr);
+                            setCalMonth(yestStr.slice(0, 7));
+                            setPicker(null);
+                          }}
+                          className={`h-8 px-2.5 rounded-lg text-[13px] font-semibold border cursor-pointer ${
+                            ngay === yestStr
+                              ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900'
+                              : 'bg-white dark:bg-[#182026] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                          }`}
+                        >
+                          Hôm qua
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setNgay(todayStr);
+                            setCalMonth(todayStr.slice(0, 7));
+                            setPicker(null);
+                          }}
+                          className={`h-8 px-2.5 rounded-lg text-[13px] font-semibold border cursor-pointer ${
+                            ngay === todayStr
+                              ? 'bg-[#EF5350] text-white border-[#EF5350]'
+                              : 'bg-white dark:bg-[#182026] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                          }`}
+                        >
+                          Hôm nay
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-7 text-center text-[13px] font-semibold text-slate-400">
+                      {['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((w) => (
+                        <div key={w} className="py-1">
+                          {w}
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="grid grid-cols-7 gap-1">
+                      {calCells.map((dayNum, idx) => {
+                        if (!dayNum) return <div key={idx} className="h-9" />;
+                        const ymd = `${calMonth}-${String(dayNum).padStart(2, '0')}`;
+                        const isFuture = ymd > todayStr;
+                        const isSelected = ymd === ngay;
+                        const isTodayCell = ymd === todayStr;
+                        return (
+                          <button
+                            key={ymd}
+                            type="button"
+                            disabled={isFuture}
+                            onClick={() => {
+                              setNgay(ymd);
+                              setPicker(null);
+                            }}
+                            className={`h-9 rounded-lg text-[14px] font-medium tabular-nums transition-colors cursor-pointer ${
+                              isSelected
+                                ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 font-bold'
+                                : isTodayCell
+                                ? 'bg-white dark:bg-[#182026] text-[#EF5350] border border-[#EF5350] font-bold'
+                                : 'bg-white dark:bg-[#182026] text-slate-800 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-800'
+                            } ${isFuture ? 'opacity-25 cursor-not-allowed' : ''}`}
+                          >
+                            {dayNum}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Row 2: Amount */}

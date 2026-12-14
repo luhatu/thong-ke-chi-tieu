@@ -337,9 +337,9 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
     const accColorHex = accColor(D, activeAcc);
 
     return (
-      <div className="space-y-4">
+      <div className="space-y-2.5">
         {/* Selected Account Header */}
-        <div className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 p-4">
+        <div className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 p-3">
           <div className="flex items-start justify-between gap-3">
             <div>
               <div className="flex items-center gap-2">
@@ -489,7 +489,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
 
         {/* Checkpoints History */}
         <div className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
-          <div className="px-4 py-2.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+          <div className="px-3.5 py-2 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
             <h4 className="text-[13px] font-bold text-slate-700 dark:text-slate-200">
               Các điểm chốt số dư ({activeAccCps.length})
             </h4>
@@ -499,7 +499,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
           </div>
 
           {!activeAccCps.length ? (
-            <div className="p-6 text-center text-[13px] text-slate-400">
+            <div className="p-4 text-center text-[13px] text-slate-400">
               Chưa có điểm chốt nào cho tài khoản này.
             </div>
           ) : (
@@ -510,7 +510,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                 return (
                   <div
                     key={r.cp.id}
-                    className={`px-4 py-2.5 ${
+                    className={`px-3.5 py-1.5 ${
                       r.diff
                         ? 'bg-amber-50/60 dark:bg-amber-950/20'
                         : ''
@@ -640,18 +640,18 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
 
         {/* Account Recent Transactions */}
         <div className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
-          <div className="px-4 py-2.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+          <div className="px-3.5 py-2 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
             <h4 className="text-[13px] font-bold text-slate-700 dark:text-slate-200 truncate">
               Giao dịch gần đây · {accFullName(D, activeAcc)}
             </h4>
           </div>
           {!activeAccTxs.length ? (
-            <div className="p-6 text-center text-[13px] text-slate-400">
+            <div className="p-4 text-center text-[13px] text-slate-400">
               Chưa có giao dịch gần đây.
             </div>
           ) : (
             <>
-              <div className="px-3 sm:px-4 py-2 bg-slate-50/80 dark:bg-slate-900/50 border-b border-slate-100 dark:border-slate-800 flex items-center gap-2 text-[13px] font-semibold text-slate-500 dark:text-slate-400">
+              <div className="px-3 sm:px-3.5 py-1.5 bg-slate-50/80 dark:bg-slate-900/50 border-b border-slate-100 dark:border-slate-800 flex items-center gap-2 text-[13px] font-semibold text-slate-500 dark:text-slate-400">
                 <span className="flex-1 min-w-0">Giao dịch</span>
                 <span className="w-[86px] sm:w-28 text-right shrink-0">
                   Phát sinh
@@ -700,10 +700,10 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                       key={t.id}
                       type="button"
                       onClick={() => onSelectTx(t)}
-                      className="w-full px-3 sm:px-4 py-2.5 flex items-center gap-2 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer"
+                      className="w-full px-3 sm:px-3.5 py-1.5 flex items-center gap-2 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer"
                     >
                       <div className="flex-1 min-w-0">
-                        <div className="text-[14px] font-semibold text-slate-800 dark:text-slate-100 truncate">
+                        <div className="text-[14px] font-semibold text-slate-800 dark:text-slate-100 truncate leading-snug">
                           {t.danh_muc_id
                             ? catLabel(D, t.danh_muc_id)
                             : isChuyenOut
@@ -730,7 +730,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                             ? 'Định giá lại'
                             : t.loai}
                         </div>
-                        <div className="text-[13px] text-slate-400 truncate mt-0.5">
+                        <div className="text-[13px] text-slate-400 truncate">
                           {dateShort(t.ngay)} · {uname(D, t.nguoi_id)}
                           {t.ghi_chu ? ` · ${t.ghi_chu}` : ''}
                         </div>
@@ -810,7 +810,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
 
       {/* Money Manager 3-Column Net Worth Summary */}
       <div className="grid grid-cols-3 bg-white dark:bg-[#182026] border-b border-slate-200 dark:border-slate-800 divide-x divide-slate-100 dark:divide-slate-800">
-        <div className="py-2.5 px-3 text-center">
+        <div className="py-2 px-3 text-center">
           <div className="text-[13px] text-slate-500 dark:text-slate-400">
             Tài sản
           </div>
@@ -818,7 +818,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
             {fmt(netSummary.assets)}k
           </div>
         </div>
-        <div className="py-2.5 px-3 text-center">
+        <div className="py-2 px-3 text-center">
           <div className="text-[13px] text-slate-500 dark:text-slate-400">
             Nợ
           </div>
@@ -826,7 +826,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
             {fmt(netSummary.debts)}k
           </div>
         </div>
-        <div className="py-2.5 px-3 text-center">
+        <div className="py-2 px-3 text-center">
           <div className="text-[13px] text-slate-500 dark:text-slate-400">
             Tổng ròng
           </div>
@@ -837,23 +837,23 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
       </div>
 
       {/* Scrollable Body */}
-      <div className="flex-1 overflow-y-auto p-3 sm:p-5 pb-24 lg:pb-8">
-        <div className="max-w-5xl mx-auto space-y-4">
+      <div className="flex-1 overflow-y-auto p-2.5 sm:p-4 pb-24 lg:pb-8">
+        <div className="max-w-5xl mx-auto space-y-2.5">
           {/* Incoming Family Transfers Alert */}
           {incomingTransfers.length > 0 && (
-            <div className="bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 rounded-2xl p-4 space-y-3">
+            <div className="bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 rounded-2xl p-3 space-y-2">
               <div className="flex items-center gap-2 text-[13px] font-bold text-teal-800 dark:text-teal-200">
                 <ArrowDownLeft className="w-4 h-4" />
                 <span>Khoản chuyển chờ bạn xác nhận ({incomingTransfers.length})</span>
               </div>
-              <div className="space-y-2.5">
+              <div className="space-y-2">
                 {incomingTransfers.map((c) => {
                   const chosenAcc =
                     receiveAccMap[c.id] || vndOpenAccs[0]?.id || defAcc(D);
                   return (
                     <div
                       key={c.id}
-                      className="bg-white dark:bg-[#182026] rounded-xl p-3 border border-teal-100 dark:border-teal-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                      className="bg-white dark:bg-[#182026] rounded-xl p-2.5 border border-teal-100 dark:border-teal-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                     >
                       <div>
                         <div className="text-[15px] font-bold text-slate-900 dark:text-white">
@@ -910,7 +910,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
 
           {/* Reconciliation Attention Banner */}
           {totalAttention > 0 && (
-            <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60 rounded-2xl px-4 py-2.5 flex items-center justify-between gap-3 text-[13px] text-amber-800 dark:text-amber-200">
+            <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60 rounded-2xl px-3.5 py-2 flex items-center justify-between gap-3 text-[13px] text-amber-800 dark:text-amber-200">
               <div className="flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 shrink-0" />
                 <span>
@@ -927,9 +927,9 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
           )}
 
           {/* Responsive 2-column Split on Desktop: Left = Account Groups, Right = Account Detail & Checkpoints */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
             {/* Accounts List */}
-            <div className="lg:col-span-5 space-y-3">
+            <div className="lg:col-span-5 space-y-2">
               {mainsTk(D).map((main) => {
                 const kids = D.tk
                   .filter(
@@ -944,7 +944,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                     key={main.id}
                     className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden"
                   >
-                    <div className="px-4 py-2.5 bg-slate-50/80 dark:bg-slate-900/50 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                    <div className="px-3.5 py-1.5 bg-slate-50/80 dark:bg-slate-900/50 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
                       <div className="flex items-center gap-2">
                         <span
                           className="w-2.5 h-2.5 rounded-full"
@@ -975,7 +975,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                               setEditingCpId(null);
                               setMobileDetailOpen(true);
                             }}
-                            className={`w-full px-4 py-3 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+                            className={`w-full px-3.5 py-2 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
                               isSelected
                                 ? 'lg:bg-slate-50 lg:dark:bg-slate-800/60'
                                 : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
