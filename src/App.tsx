@@ -85,16 +85,25 @@ function AppInner() {
   const [secretKey, setSecretKey] = useState<string | null>(() => {
     const m = window.location.hash.match(/[#&]k=([A-Za-z0-9]{20,100})/);
     if (m) {
+      const prevKey = LS.raw('ctgd_key');
+      if (prevKey !== m[1]) {
+        LS.del('ctgd_boot');
+        LS.del('ctgd_q');
+      }
+      LS.del('ctgd_demo');
       LS.setRaw('ctgd_key', m[1]);
       return m[1];
     }
     return LS.raw('ctgd_key');
   });
   const [isDemo, setIsDemo] = useState<boolean>(() =>
-    LS.get('ctgd_demo', false)
+    window.location.hash.match(/[#&]k=([A-Za-z0-9]{20,100})/)
+      ? false
+      : LS.get('ctgd_demo', false)
   );
   const [D, setD] = useState<BootData | null>(() => {
-    if (LS.get('ctgd_demo', false)) {
+    const hashHasKey = !!window.location.hash.match(/[#&]k=([A-Za-z0-9]{20,100})/);
+    if (!hashHasKey && LS.get('ctgd_demo', false)) {
       return LS.get<BootData | null>('ctgd_demo_data', null) || createDemoBootData();
     }
     const cache = LS.get<BootData | null>('ctgd_boot', null);
@@ -112,6 +121,24 @@ function AppInner() {
     }
     return null;
   });
+
+  useEffect(() => {
+    const onHashChange = () => {
+      const m = window.location.hash.match(/[#&]k=([A-Za-z0-9]{20,100})/);
+      if (m && m[1] !== secretKey) {
+        LS.del('ctgd_boot');
+        LS.del('ctgd_q');
+        LS.del('ctgd_demo');
+        LS.setRaw('ctgd_key', m[1]);
+        setIsDemo(false);
+        setD(null);
+        setLoading(true);
+        setSecretKey(m[1]);
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, [secretKey]);
 
   const [q, setQ] = useState<QueueItem[]>(() => {
     const raw = LS.get<unknown>('ctgd_q', []);
