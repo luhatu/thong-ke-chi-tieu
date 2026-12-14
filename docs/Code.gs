@@ -247,13 +247,16 @@ function taiKhoanMo_() {
   });
   return out;
 }
-function tyGiaUsd_() {
-  var rows = dong_('TyGia'), best = null;
+function tyGiaUsd_(ngayGioiHan) {
+  var rows = dong_('TyGia'), best = null, earliest = null;
   for (var i = 0; i < rows.length; i++) {
-    if (rows[i].tien_te === 'USD' && (!best || rows[i].ngay >= best.ngay)) best = rows[i];
+    if (rows[i].tien_te !== 'USD') continue;
+    if (!earliest || rows[i].ngay < earliest.ngay) earliest = rows[i];
+    if ((!ngayGioiHan || rows[i].ngay <= ngayGioiHan) && (!best || rows[i].ngay >= best.ngay)) best = rows[i];
   }
-  if (!best || !(best.kvnd_moi_don_vi > 0)) throw loiHopLe_('Chưa có tỷ giá USD. Vào TK › Khác để đặt.');
-  return best.kvnd_moi_don_vi;
+  var pick = best || earliest;
+  if (!pick || !(pick.kvnd_moi_don_vi > 0)) throw loiHopLe_('Chưa có tỷ giá USD. Vào TK › Khác để đặt.');
+  return pick.kvnd_moi_don_vi;
 }
 function sangKvnd_(acc, nguyenTe) {
   return acc.tien_te === 'USD' ? r1_(nguyenTe * tyGiaUsd_()) : nguyenTe;
@@ -331,9 +334,36 @@ function moDauCuaTk_(accId, uid) {
   return null;
 }
 // Số dư hiện tại theo sổ: { co, nat (nguyên tệ, dấu theo tài sản), rate }
-function soDuHienTai_(acc, uid) {
-  var cps = diemChot_(acc.id, uid), last = cps.length ? cps[cps.length - 1] : null;
+function soDuHienTai_(acc, uid, ngayGioiHan) {
+  var cps = diemChot_(acc.id, uid);
   var txs = txCuaTk_(acc.id, uid), nat, rate;
+  if (ngayGioiHan) {
+    var cpsBefore = cps.filter(function (c) { return c.ngay <= ngayGioiHan; });
+    if (cpsBefore.length) {
+      var cp = cpsBefore[cpsBefore.length - 1];
+      nat = cp.nat; rate = cp.rate;
+      txs.forEach(function (t) {
+        if (!trongKhoang_(t, cp) && t.ngay <= ngayGioiHan) nat += tacDong_(t, acc.id);
+      });
+      return { co: true, nat: lamTronTheoTien_(acc, nat), rate: acc.tien_te === 'USD' ? rate : 1 };
+    }
+    var mdAt = moDauCuaTk_(acc.id, uid);
+    if (mdAt && mdAt.ngay <= ngayGioiHan) {
+      nat = 0; rate = acc.tien_te === 'USD' && mdAt.so_tien_nguyen_te ? Math.abs(mdAt.so_tien_kvnd / mdAt.so_tien_nguyen_te) : 1;
+      txs.forEach(function (t) { if (t.ngay <= ngayGioiHan) nat += tacDong_(t, acc.id); });
+      return { co: true, nat: lamTronTheoTien_(acc, nat), rate: acc.tien_te === 'USD' ? rate : 1 };
+    }
+    if (cps.length && txs.some(function (t) { return t.ngay <= ngayGioiHan; })) {
+      var firstCp = cps[0];
+      nat = firstCp.nat; rate = firstCp.rate;
+      txs.forEach(function (t) {
+        if (t.ngay > ngayGioiHan && trongKhoang_(t, firstCp)) nat -= tacDong_(t, acc.id);
+      });
+      return { co: true, nat: lamTronTheoTien_(acc, nat), rate: acc.tien_te === 'USD' ? rate : 1 };
+    }
+    return { co: false, nat: null, rate: null };
+  }
+  var last = cps.length ? cps[cps.length - 1] : null;
   if (last) {
     txs = txs.filter(function (t) { return !trongKhoang_(t, last); });
     nat = last.nat; rate = last.rate;
@@ -391,29 +421,47 @@ function dungSet_() {
   return { tk: Object.keys(tk), dm: Object.keys(dm) };
 }
 
-// Số dư hiện tại theo sổ của từng (tài khoản × người ghi), dùng cho báo cáo tài sản
-function actBcNet_(me) {
+// Số dư hiện tại (hoặc tại thời điểm p.ngay) của từng (tài khoản × người ghi), dùng cho báo cáo tài sản
+function actBcNet_(me, p) {
+  var ngay = (p && p.ngay && ngayHopLe_(p.ngay)) ? p.ngay : '';
   var rate = null;
-  try { rate = tyGiaUsd_(); } catch (e) { rate = null; }
+  try { rate = tyGiaUsd_(ngay); } catch (e) { rate = null; }
   var users = dong_('NguoiDung').filter(function (u) { return u.trang_thai === 'hoat_dong'; });
-  var out = [];
-  taiKhoanMo_().forEach(function (a) {
-    users.forEach(function (u) {
-      var s = soDuHienTai_(a, u.id);
-      var kvnd = !s.co ? null : r1_(s.nat * (a.tien_te === 'USD' ? (rate || s.rate || 1) : 1));
-      out.push({ id: a.id, nguoi_id: u.id, phia: a.phia, parent_id: a.parent_id, tien_te: a.tien_te, nat: !s.co ? null : s.nat, kvnd: kvnd });
-    });
+  var allAccs = dong_('TaiKhoan').filter(function (a) { return !!a.parent_id; });
+  var mains = sapTheoThuTu_(dong_('TaiKhoan').filter(function (a) { return !a.parent_id; }));
+  var orderedAccs = [];
+  mains.forEach(function (m) {
+    orderedAccs = orderedAccs.concat(sapTheoThuTu_(allAccs.filter(function (a) { return a.parent_id === m.id; })));
   });
-  return { tai_khoan: out, ty_gia_usd: rate };
+  var out = [];
+  orderedAccs.forEach(function (a) {
+    var rowsForAcc = [];
+    var hasAnyBal = false;
+    users.forEach(function (u) {
+      var s = soDuHienTai_(a, u.id, ngay);
+      var kvnd = !s.co ? null : r1_(s.nat * (a.tien_te === 'USD' ? (rate || s.rate || 1) : 1));
+      if (s.co && Math.abs(s.nat || 0) > 0.0001) hasAnyBal = true;
+      rowsForAcc.push({ id: a.id, nguoi_id: u.id, phia: a.phia, parent_id: a.parent_id, tien_te: a.tien_te, nat: !s.co ? null : s.nat, kvnd: kvnd });
+    });
+    if (a.trang_thai === 'mo' || (ngay && hasAnyBal)) {
+      out = out.concat(rowsForAcc);
+    }
+  });
+  var res = { tai_khoan: out, ty_gia_usd: rate };
+  if (ngay) res.ngay = ngay;
+  return res;
 }
 
 // ====== API: GIAO DỊCH ======
 // Dựng một giao dịch chi/thu/chuyển từ dữ liệu đầu vào (dùng cho cả thêm và sửa)
 function dungGiaoDich_(me, inp, cu) {
   var loai = cu ? cu.loai : inp.loai;
-  if (['chi', 'thu', 'chuyen'].indexOf(loai) < 0) throw loiHopLe_('Loại giao dịch không hợp lệ.');
+  if (['chi', 'thu', 'chuyen', 'chuyen_di', 'chuyen_den'].indexOf(loai) < 0) throw loiHopLe_('Loại giao dịch không hợp lệ.');
   var ngay = kiemTraNgay_(inp.ngay);
   var acc = taiKhoanCuaToi_(me, inp.tai_khoan_id);
+  if ((loai === 'chuyen_di' || loai === 'chuyen_den') && acc.tien_te !== 'VND') {
+    throw loiHopLe_('Chuyển cho người kia chỉ dùng tài khoản VND.');
+  }
   var n = so_(inp.so_tien, '');
   if (!(n > 0)) throw loiHopLe_('Số tiền phải lớn hơn 0.');
   n = lamTronTheoTien_(acc, n);
@@ -435,12 +483,108 @@ function dungGiaoDich_(me, inp, cu) {
       if (!(nd > 0)) throw loiHopLe_('Nhập số tiền nhận (' + den.tien_te + ').');
       o.so_tien_den = lamTronTheoTien_(den, nd);
     }
-  } else {
+  } else if (loai === 'chi' || loai === 'thu') {
     var giuCu = !!cu && cu.danh_muc_id === inp.danh_muc_id;
     danhMucHopLe_(inp.danh_muc_id, loai, giuCu);
     o.danh_muc_id = inp.danh_muc_id;
   }
   return o;
+}
+
+function partnerCuaCn_(cn, uid) {
+  return cn.tu_nguoi_id === uid ? cn.den_nguoi_id : cn.tu_nguoi_id;
+}
+function benKiaCoTxOk_(cnId, otherId) {
+  return dong_('SoGiaoDich').some(function (x) {
+    return x.chuyen_id === cnId && x.nguoi_id === otherId && x.trang_thai === 'ok';
+  });
+}
+
+function dongBoCnKhiSuaTx_(me, t, o, vt, doiTacId) {
+  var now = bayGio_();
+  var cn = t.chuyen_id ? tim_('ChuyenNoiBo', t.chuyen_id) : null;
+  if (cn) {
+    var isTc = (cn.ly_do || '').indexOf('thu_chi|') === 0 || cn.id.indexOf('tc_') === 0;
+    if (isTc) {
+      if (doiTacId === '') {
+        // Bỏ liên kết người kia
+        var other = partnerCuaCn_(cn, me.id);
+        var hasOther = benKiaCoTxOk_(cn.id, other);
+        suaDong_('ChuyenNoiBo', cn, {
+          trang_thai: hasOther ? 'cho_doi_chieu' : 'da_huy',
+          ly_do: hasOther ? ('xoa|by:' + me.id + '|to:' + other + '|cu:' + t.so_tien_kvnd + '|moi:0|tx:' + t.id) : 'Đã bỏ liên kết',
+          cap_nhat_luc: now
+        });
+        datVaTrang_(vt, 'ChuyenNoiBo', cn);
+        return '';
+      }
+      var oldAmtTc = cn.so_tien_kvnd;
+      var otherTc = partnerCuaCn_(cn, me.id);
+      var patchTc = { ngay: o.ngay, so_tien_kvnd: o.so_tien_kvnd, ghi_chu: o.ghi_chu, cap_nhat_luc: now };
+      if (t.loai === 'chi') patchTc.tu_tai_khoan_id = o.tai_khoan_id;
+      else patchTc.den_tai_khoan_id = o.tai_khoan_id;
+      if (cn.trang_thai === 'da_xac_nhan' || cn.trang_thai === 'cho_doi_chieu') {
+        if (benKiaCoTxOk_(cn.id, otherTc)) {
+          patchTc.trang_thai = 'cho_doi_chieu';
+          patchTc.ly_do = 'sua|by:' + me.id + '|to:' + otherTc + '|cu:' + oldAmtTc + '|moi:' + o.so_tien_kvnd + '|tx:' + t.id;
+        } else {
+          patchTc.trang_thai = 'cho_xac_nhan';
+          patchTc.ly_do = 'thu_chi|by:' + me.id + '|to:' + otherTc + '|loai:' + t.loai + '|tx:' + t.id + '|dm:' + o.danh_muc_id;
+        }
+      } else {
+        patchTc.ly_do = 'thu_chi|by:' + me.id + '|to:' + otherTc + '|loai:' + t.loai + '|tx:' + t.id + '|dm:' + o.danh_muc_id;
+      }
+      suaDong_('ChuyenNoiBo', cn, patchTc);
+      datVaTrang_(vt, 'ChuyenNoiBo', cn);
+      return cn.id;
+    }
+
+    var oldAmt = cn.so_tien_kvnd;
+    var otherId = partnerCuaCn_(cn, me.id);
+    var patchCn = { ngay: o.ngay, so_tien_kvnd: o.so_tien_kvnd, ghi_chu: o.ghi_chu, cap_nhat_luc: now };
+    if (t.loai === 'chuyen_di') patchCn.tu_tai_khoan_id = o.tai_khoan_id;
+    else if (t.loai === 'chuyen_den') patchCn.den_tai_khoan_id = o.tai_khoan_id;
+    var hasPartnerTx = benKiaCoTxOk_(cn.id, otherId);
+    if (hasPartnerTx && (cn.trang_thai === 'da_xac_nhan' || cn.trang_thai === 'cho_doi_chieu')) {
+      patchCn.trang_thai = 'cho_doi_chieu';
+      patchCn.ly_do = 'sua|by:' + me.id + '|to:' + otherId + '|cu:' + oldAmt + '|moi:' + o.so_tien_kvnd + '|tx:' + t.id;
+    } else if (!hasPartnerTx && cn.trang_thai === 'da_huy') {
+      patchCn.trang_thai = 'cho_xac_nhan';
+      patchCn.ly_do = '';
+    }
+    suaDong_('ChuyenNoiBo', cn, patchCn);
+    datVaTrang_(vt, 'ChuyenNoiBo', cn);
+    return cn.id;
+  }
+
+  if (doiTacId && (t.loai === 'chi' || t.loai === 'thu')) {
+    var partner = tim_('NguoiDung', doiTacId);
+    if (partner && partner.trang_thai === 'hoat_dong' && partner.id !== me.id) {
+      var cnId = 'tc_' + t.id;
+      var existCn = tim_('ChuyenNoiBo', cnId);
+      var newCn = {
+        id: cnId,
+        ngay: o.ngay,
+        tu_nguoi_id: t.loai === 'chi' ? me.id : partner.id,
+        tu_tai_khoan_id: t.loai === 'chi' ? o.tai_khoan_id : '',
+        den_nguoi_id: t.loai === 'thu' ? me.id : partner.id,
+        den_tai_khoan_id: t.loai === 'thu' ? o.tai_khoan_id : '',
+        so_tien_kvnd: o.so_tien_kvnd,
+        trang_thai: 'cho_xac_nhan',
+        ly_do: 'thu_chi|by:' + me.id + '|to:' + partner.id + '|loai:' + t.loai + '|tx:' + t.id + '|dm:' + o.danh_muc_id,
+        ghi_chu: o.ghi_chu,
+        cap_nhat_luc: now
+      };
+      if (existCn) {
+        suaDong_('ChuyenNoiBo', existCn, newCn);
+        datVaTrang_(vt, 'ChuyenNoiBo', existCn);
+      } else {
+        datVaTrang_(vt, 'ChuyenNoiBo', themDong_('ChuyenNoiBo', newCn));
+      }
+      return cnId;
+    }
+  }
+  return t.chuyen_id || '';
 }
 
 function actTxAdd_(me, p, vt) {
@@ -457,13 +601,34 @@ function actTxAdd_(me, p, vt) {
   var dsl = p.doi_soat_id ? tim_('DoiSoat', p.doi_soat_id) : null;
   o.doi_soat_id = (dsl && dsl.nguoi_id === me.id && dsl.trang_thai === 'da_chot') ? dsl.id : '';   // khoản gán vào một điểm chốt
   o.tao_luc = bayGio_(); o.tao_boi = me.id;
+  if (p.doi_tac_id && (o.loai === 'chi' || o.loai === 'thu')) {
+    var partner = tim_('NguoiDung', p.doi_tac_id);
+    if (!partner || partner.trang_thai !== 'hoat_dong' || partner.id === me.id) throw loiHopLe_('Thành viên liên quan không hợp lệ.');
+    var cnId = 'tc_' + o.id;
+    o.chuyen_id = cnId;
+    var cnRow = themDong_('ChuyenNoiBo', {
+      id: cnId,
+      ngay: o.ngay,
+      tu_nguoi_id: o.loai === 'chi' ? me.id : partner.id,
+      tu_tai_khoan_id: o.loai === 'chi' ? o.tai_khoan_id : '',
+      den_nguoi_id: o.loai === 'thu' ? me.id : partner.id,
+      den_tai_khoan_id: o.loai === 'thu' ? o.tai_khoan_id : '',
+      so_tien_kvnd: o.so_tien_kvnd,
+      trang_thai: 'cho_xac_nhan',
+      ly_do: 'thu_chi|by:' + me.id + '|to:' + partner.id + '|loai:' + o.loai + '|tx:' + o.id + '|dm:' + o.danh_muc_id,
+      ghi_chu: o.ghi_chu,
+      cap_nhat_luc: o.tao_luc
+    });
+    datVaTrang_(vt, 'ChuyenNoiBo', cnRow);
+  }
   datVaTrang_(vt, 'SoGiaoDich', themDong_('SoGiaoDich', o));
 }
 
 function giaoDichSuaDuoc_(me, id, choXoa) {
   var t = tim_('SoGiaoDich', id);
   if (!t || t.nguoi_id !== me.id) throw loiHopLe_('Không tìm thấy giao dịch của bạn.');
-  if ((choXoa ? ['chi', 'thu', 'chuyen', 'dinh_gia_lai', 'mo_dau'] : ['chi', 'thu', 'chuyen']).indexOf(t.loai) < 0) {
+  var allow = choXoa ? ['chi', 'thu', 'chuyen', 'chuyen_di', 'chuyen_den', 'dinh_gia_lai', 'mo_dau'] : ['chi', 'thu', 'chuyen', 'chuyen_di', 'chuyen_den'];
+  if (allow.indexOf(t.loai) < 0) {
     throw loiHopLe_('Loại giao dịch này không sửa trực tiếp được.');
   }
   if (t.trang_thai !== 'ok') throw loiHopLe_('Giao dịch đã hủy.');
@@ -481,6 +646,9 @@ function actTxEdit_(me, p, vt) {
     ghi_chu: p.ghi_chu !== undefined ? p.ghi_chu : t.ghi_chu
   };
   var o = dungGiaoDich_(me, inp, t);
+  if (t.chuyen_id || p.doi_tac_id !== undefined) {
+    o.chuyen_id = dongBoCnKhiSuaTx_(me, t, o, vt, p.doi_tac_id);
+  }
   datVaTrang_(vt, 'SoGiaoDich', suaDong_('SoGiaoDich', t, o));
 }
 function actTxDel_(me, p, vt) {
@@ -488,6 +656,28 @@ function actTxDel_(me, p, vt) {
   if (t && t.nguoi_id === me.id && t.trang_thai === 'huy') { datVaTrang_(vt, 'SoGiaoDich', t); return; }
   t = giaoDichSuaDuoc_(me, p.id, true);
   datVaTrang_(vt, 'SoGiaoDich', suaDong_('SoGiaoDich', t, { trang_thai: 'huy' }));
+  if (t.chuyen_id) {
+    var cn = tim_('ChuyenNoiBo', t.chuyen_id);
+    if (cn && cn.trang_thai !== 'da_huy') {
+      var otherId = partnerCuaCn_(cn, me.id);
+      var hasPartnerTx = benKiaCoTxOk_(cn.id, otherId);
+      var now = bayGio_();
+      if (hasPartnerTx) {
+        suaDong_('ChuyenNoiBo', cn, {
+          trang_thai: 'cho_doi_chieu',
+          ly_do: 'xoa|by:' + me.id + '|to:' + otherId + '|cu:' + t.so_tien_kvnd + '|moi:0|tx:' + t.id,
+          cap_nhat_luc: now
+        });
+      } else {
+        suaDong_('ChuyenNoiBo', cn, {
+          trang_thai: 'da_huy',
+          ly_do: 'Người tạo đã hủy',
+          cap_nhat_luc: now
+        });
+      }
+      datVaTrang_(vt, 'ChuyenNoiBo', cn);
+    }
+  }
 }
 
 // ====== API: CHUYỂN CHO NGƯỜI KIA ======
@@ -528,35 +718,60 @@ function actCnAdd_(me, p, vt) {
 }
 function actCnConfirm_(me, p, vt) {
   var cn = tim_('ChuyenNoiBo', p.id);
-  if (!cn || cn.den_nguoi_id !== me.id) throw loiHopLe_('Không tìm thấy khoản chuyển.');
+  if (!cn || (cn.den_nguoi_id !== me.id && cn.tu_nguoi_id !== me.id)) throw loiHopLe_('Không tìm thấy khoản chuyển.');
   if (cn.trang_thai === 'da_xac_nhan') { datVaTrang_(vt, 'ChuyenNoiBo', cn); return; }
-  if (cn.trang_thai !== 'cho_xac_nhan') throw loiHopLe_('Khoản chuyển này đã bị hủy.');
-  var acc = taiKhoanCuaToi_(me, p.den_tai_khoan_id);
-  if (acc.tien_te !== 'VND') throw loiHopLe_('Chọn tài khoản VND để nhận.');
-  var ngay = homNay_();
-  suaDong_('ChuyenNoiBo', cn, { den_tai_khoan_id: acc.id, trang_thai: 'da_xac_nhan', cap_nhat_luc: bayGio_() });
+  if (cn.trang_thai === 'da_huy') throw loiHopLe_('Khoản chuyển này đã bị hủy.');
+  var accId = p.den_tai_khoan_id || p.tai_khoan_id;
+  var acc = taiKhoanCuaToi_(me, accId);
+  if (acc.tien_te !== 'VND') throw loiHopLe_('Chọn tài khoản VND để chốt khớp.');
+  var ngay = cn.ngay || homNay_();
+  var isTc = (cn.ly_do || '').indexOf('thu_chi|') === 0 || cn.id.indexOf('tc_') === 0;
+  var isDen = cn.den_nguoi_id === me.id;
+  var patch = { trang_thai: 'da_xac_nhan', ly_do: isTc ? cn.ly_do : '', cap_nhat_luc: bayGio_() };
+  if (isDen) patch.den_tai_khoan_id = acc.id;
+  else patch.tu_tai_khoan_id = acc.id;
+  suaDong_('ChuyenNoiBo', cn, patch);
   datVaTrang_(vt, 'ChuyenNoiBo', cn);
-  datVaTrang_(vt, 'SoGiaoDich', themDong_('SoGiaoDich', hangChuyen_(me, {
-    id: cn.id + '-n', ngay: ngay, loai: 'chuyen_den', tai_khoan_id: acc.id, tai_khoan_den_id: '',
-    so_tien_kvnd: cn.so_tien_kvnd, so_tien_nguyen_te: cn.so_tien_kvnd, chuyen_id: cn.id, ghi_chu: cn.ghi_chu
-  })));
+  var txId = cn.id + (isDen ? '-n' : '-d');
+  var existTx = tim_('SoGiaoDich', txId);
+  if (!existTx) {
+    datVaTrang_(vt, 'SoGiaoDich', themDong_('SoGiaoDich', hangChuyen_(me, {
+      id: txId, ngay: ngay, loai: isDen ? 'chuyen_den' : 'chuyen_di', tai_khoan_id: acc.id, tai_khoan_den_id: '',
+      so_tien_kvnd: cn.so_tien_kvnd, so_tien_nguyen_te: cn.so_tien_kvnd, chuyen_id: cn.id, ghi_chu: cn.ghi_chu
+    })));
+  }
 }
 function actCnCancel_(me, p, vt) {
   var cn = tim_('ChuyenNoiBo', p.id);
   if (!cn || (cn.tu_nguoi_id !== me.id && cn.den_nguoi_id !== me.id)) throw loiHopLe_('Không tìm thấy khoản chuyển.');
   if (cn.trang_thai === 'da_huy') { datVaTrang_(vt, 'ChuyenNoiBo', cn); return; }
-  if (cn.trang_thai !== 'cho_xac_nhan') throw loiHopLe_('Khoản đã xác nhận, không hủy được. Hãy tạo khoản chuyển ngược lại.');
-  var nguoiGui = tim_('NguoiDung', cn.tu_nguoi_id);
+  if (cn.trang_thai !== 'cho_xac_nhan') throw loiHopLe_('Khoản đã xác nhận, hãy sửa hoặc hủy trực tiếp trong Sổ.');
   var laGui = cn.tu_nguoi_id === me.id;
+  var isTc = (cn.ly_do || '').indexOf('thu_chi|') === 0 || cn.id.indexOf('tc_') === 0;
+  if (isTc) {
+    // Thu/chi liên kết chỉ bỏ thông báo cho người kia, không tự hủy giao dịch thu/chi gốc
+    suaDong_('ChuyenNoiBo', cn, { trang_thai: 'da_xac_nhan', cap_nhat_luc: bayGio_() });
+    datVaTrang_(vt, 'ChuyenNoiBo', cn);
+    return;
+  }
   suaDong_('ChuyenNoiBo', cn, {
     trang_thai: 'da_huy', ly_do: laGui ? 'Người gửi hủy' : 'Người nhận từ chối', cap_nhat_luc: bayGio_()
   });
   datVaTrang_(vt, 'ChuyenNoiBo', cn);
   var ngay = homNay_();
-  datVaTrang_(vt, 'SoGiaoDich', themDong_('SoGiaoDich', hangChuyen_(nguoiGui, {
-    id: cn.id + '-h', ngay: ngay, loai: 'chuyen_hoan', tai_khoan_id: cn.tu_tai_khoan_id, tai_khoan_den_id: '',
-    so_tien_kvnd: cn.so_tien_kvnd, so_tien_nguyen_te: cn.so_tien_kvnd, chuyen_id: cn.id, ghi_chu: ''
-  })));
+  dong_('SoGiaoDich').forEach(function (tx) {
+    if (tx.chuyen_id === cn.id && tx.trang_thai === 'ok') {
+      if (tx.loai === 'chuyen_di') {
+        var nguoiGui = tim_('NguoiDung', tx.nguoi_id);
+        datVaTrang_(vt, 'SoGiaoDich', themDong_('SoGiaoDich', hangChuyen_(nguoiGui, {
+          id: cn.id + '-h', ngay: ngay, loai: 'chuyen_hoan', tai_khoan_id: tx.tai_khoan_id, tai_khoan_den_id: '',
+          so_tien_kvnd: tx.so_tien_kvnd, so_tien_nguyen_te: tx.so_tien_nguyen_te, chuyen_id: cn.id, ghi_chu: ''
+        })));
+      } else if (tx.loai === 'chuyen_den') {
+        datVaTrang_(vt, 'SoGiaoDich', suaDong_('SoGiaoDich', tx, { trang_thai: 'huy' }));
+      }
+    }
+  });
 }
 function actCnReceive_(me, p, vt) {
   idHopLe_(p.id);
@@ -577,7 +792,7 @@ function actCnReceive_(me, p, vt) {
   var ghiChu = chuoi_(p.ghi_chu, 200);
   var cn = themDong_('ChuyenNoiBo', {
     id: p.id, ngay: ngay, tu_nguoi_id: tu.id, tu_tai_khoan_id: '', den_nguoi_id: me.id, den_tai_khoan_id: acc.id,
-    so_tien_kvnd: n, trang_thai: 'da_xac_nhan', ly_do: '', ghi_chu: ghiChu, cap_nhat_luc: now
+    so_tien_kvnd: n, trang_thai: 'cho_xac_nhan', ly_do: '', ghi_chu: ghiChu, cap_nhat_luc: now
   });
   datVaTrang_(vt, 'ChuyenNoiBo', cn);
   var row = themDong_('SoGiaoDich', hangChuyen_(me, {
@@ -585,6 +800,57 @@ function actCnReceive_(me, p, vt) {
     so_tien_kvnd: n, so_tien_nguyen_te: n, chuyen_id: p.id, ghi_chu: ghiChu
   }));
   datVaTrang_(vt, 'SoGiaoDich', row);
+}
+function actCnSync_(me, p, vt) {
+  var cn = tim_('ChuyenNoiBo', p.id);
+  if (!cn || (cn.tu_nguoi_id !== me.id && cn.den_nguoi_id !== me.id)) throw loiHopLe_('Không tìm thấy khoản chuyển.');
+  var mode = p.mode || 'dismiss';
+  var now = bayGio_();
+  var myTxs = dong_('SoGiaoDich').filter(function (t) {
+    return t.chuyen_id === cn.id && t.nguoi_id === me.id && t.trang_thai === 'ok';
+  });
+  var isTc = (cn.ly_do || '').indexOf('thu_chi|') === 0 || cn.id.indexOf('tc_') === 0;
+  var otherId = partnerCuaCn_(cn, me.id);
+  var otherOk = benKiaCoTxOk_(cn.id, otherId);
+
+  if (mode === 'apply') {
+    myTxs.forEach(function (t) {
+      datVaTrang_(vt, 'SoGiaoDich', suaDong_('SoGiaoDich', t, {
+        ngay: cn.ngay,
+        so_tien_kvnd: cn.so_tien_kvnd,
+        so_tien_nguyen_te: cn.so_tien_kvnd,
+        ghi_chu: cn.ghi_chu
+      }));
+    });
+    suaDong_('ChuyenNoiBo', cn, {
+      trang_thai: 'da_xac_nhan',
+      ly_do: isTc ? cn.ly_do : '',
+      cap_nhat_luc: now
+    });
+    datVaTrang_(vt, 'ChuyenNoiBo', cn);
+    return;
+  }
+
+  if (mode === 'delete_mine') {
+    myTxs.forEach(function (t) {
+      datVaTrang_(vt, 'SoGiaoDich', suaDong_('SoGiaoDich', t, { trang_thai: 'huy' }));
+    });
+    suaDong_('ChuyenNoiBo', cn, {
+      trang_thai: otherOk ? 'da_xac_nhan' : 'da_huy',
+      ly_do: otherOk ? '' : 'Cả hai bên đã hủy',
+      cap_nhat_luc: now
+    });
+    datVaTrang_(vt, 'ChuyenNoiBo', cn);
+    return;
+  }
+
+  // dismiss / mark reconciled
+  suaDong_('ChuyenNoiBo', cn, {
+    trang_thai: otherOk || myTxs.length ? 'da_xac_nhan' : 'da_huy',
+    ly_do: isTc ? cn.ly_do : '',
+    cap_nhat_luc: now
+  });
+  datVaTrang_(vt, 'ChuyenNoiBo', cn);
 }
 
 // ====== API: TÀI KHOẢN ======
@@ -886,7 +1152,7 @@ function tachDoiSoat_() {
 // ====== ĐIỀU PHỐI ======
 var HANH_DONG_ = {
   'tx.add': actTxAdd_, 'tx.edit': actTxEdit_, 'tx.del': actTxDel_,
-  'cn.add': actCnAdd_, 'cn.confirm': actCnConfirm_, 'cn.cancel': actCnCancel_, 'cn.receive': actCnReceive_,
+  'cn.add': actCnAdd_, 'cn.confirm': actCnConfirm_, 'cn.cancel': actCnCancel_, 'cn.receive': actCnReceive_, 'cn.sync': actCnSync_,
   'tk.add': actTkAdd_, 'tk.addMain': actTkAddMain_, 'tk.rename': actTkRename_, 'tk.hide': actTkHide_, 'tk.del': actTkDel_, 'tk.set': actTkSet_, 'tk.move': actTkMove_,
   'dm.add': actDmAdd_, 'dm.rename': actDmRename_, 'dm.hide': actDmHide_, 'dm.del': actDmDel_, 'dm.set': actDmSet_, 'dm.move': actDmMove_,
   'tg.set': actTgSet_, 'user.rename': actUserRename_, 'key.reset': actKeyReset_,
@@ -899,7 +1165,7 @@ function xuLy_(req) {
   if (!me) throw Loi_('auth', 'Mã bí mật không đúng hoặc đã bị đổi. Hãy mở lại bằng link riêng mới.');
   var a = req.a, p = req.p || {};
   if (a === 'boot') { tuTaoMau_(); return actBoot_(me); }
-  if (a === 'bc.net') return actBcNet_(me);
+  if (a === 'bc.net') return actBcNet_(me, p);
   var fn = HANH_DONG_[a];
   if (!fn) throw loiHopLe_('Hành động không hợp lệ.');
   var lock = LockService.getScriptLock();

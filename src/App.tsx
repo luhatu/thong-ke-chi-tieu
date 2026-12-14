@@ -26,7 +26,7 @@ import {
   demoExecute,
   getApiUrl,
 } from './lib/api';
-import { catLabel, uname } from './lib/ledger';
+import { catLabel, getPendingCnForUser, uname } from './lib/ledger';
 import { AuthScreen } from './components/AuthScreen';
 import { TransactionsTab } from './components/TransactionsTab';
 import { StatsTab } from './components/StatsTab';
@@ -157,6 +157,7 @@ function AppInner() {
   );
   const [who, setWho] = useState<'me' | 'all'>('me');
   const [bcData, setBcData] = useState<BcNetData | null>(null);
+  const [bcByMonth, setBcByMonth] = useState<Record<string, BcNetData>>({});
   const [offline, setOffline] = useState(false);
   const [authError, setAuthError] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(!D && !!secretKey);
@@ -267,6 +268,28 @@ function AppInner() {
       // fallback silently to local live calculation
     }
   }, [secretKey, isDemo]);
+
+  const loadBcNetForMonth = useCallback(
+    async (ym: string, cutoffDate: string) => {
+      if (isDemo) {
+        setBcByMonth((prev) => ({
+          ...prev,
+          [ym]: { ngay: cutoffDate, tai_khoan: [], ty_gia_usd: 25.5 },
+        }));
+        return;
+      }
+      if (!secretKey) return;
+      try {
+        const data = await callApi<BcNetData>(secretKey, 'bc.net', {
+          ngay: cutoffDate,
+        });
+        setBcByMonth((prev) => ({ ...prev, [ym]: data }));
+      } catch {
+        // fallback silently
+      }
+    },
+    [secretKey, isDemo]
+  );
 
   const flush = useCallback(async () => {
     if (flushingRef.current || !secretKey || isDemo) return;
@@ -422,6 +445,8 @@ function AppInner() {
       amt2?: number;
       note: string;
       cs?: string;
+      cnId?: string;
+      doi_tac_id?: string;
     }
   ) => {
     if (!D) return;
@@ -494,9 +519,13 @@ function AppInner() {
     } else {
       rec.danh_muc_id = p.dm;
       if (p.cs) rec.doi_soat_id = p.cs;
+      if (p.doi_tac_id) rec.doi_tac_id = p.doi_tac_id;
     }
 
     enqueue('tx.add', rec);
+    if (p.cnId) {
+      await runOnline('cn.sync', { id: p.cnId, mode: 'dismiss' });
+    }
     const label =
       mode === 'chuyen'
         ? `Chuyển ${fmt(p.amt)}k`
@@ -532,6 +561,10 @@ function AppInner() {
     setTxModalOpen(false);
     setEditingTx(null);
     enqueue('tx.del', { id: tx.id });
+    if (tx.loai === 'chuyen_di' || tx.loai === 'chuyen_den') {
+      showToast('Đã hủy khoản chuyển khoản.', 'ok');
+      return;
+    }
     showToast('Đã hủy giao dịch.', 'ok', {
       label: 'Hoàn tác',
       onClick: () =>
@@ -655,14 +688,17 @@ function AppInner() {
     );
   }
 
+  const pendingCnCount = getPendingCnForUser(D, D.me.id).length;
+
   const navItems: {
     id: AppTab;
     label: string;
     icon: React.ComponentType<{ className?: string }>;
+    badge?: number;
   }[] = [
     { id: 'trans', label: 'Sổ', icon: BookOpen },
     { id: 'stats', label: 'Thống kê', icon: BarChart3 },
-    { id: 'accounts', label: 'Tài sản', icon: Wallet },
+    { id: 'accounts', label: 'Tài sản', icon: Wallet, badge: pendingCnCount },
     { id: 'more', label: 'Khác', icon: Settings },
   ];
 
@@ -711,14 +747,21 @@ function AppInner() {
                 key={item.id}
                 type="button"
                 onClick={() => setTab(item.id)}
-                className={`w-full h-11 px-3.5 rounded-xl flex items-center gap-3 text-sm font-semibold transition-colors cursor-pointer ${
+                className={`w-full h-11 px-3.5 rounded-xl flex items-center justify-between gap-3 text-sm font-semibold transition-colors cursor-pointer ${
                   active
                     ? 'bg-rose-50 dark:bg-rose-950/30 text-[#EF5350]'
                     : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/50'
                 }`}
               >
-                <Icon className="w-4 h-4" />
-                <span>{item.label}</span>
+                <span className="flex items-center gap-3">
+                  <Icon className="w-4 h-4" />
+                  <span>{item.label}</span>
+                </span>
+                {!!item.badge && item.badge > 0 && (
+                  <span className="min-w-5 h-5 px-1.5 rounded-full bg-teal-700 text-white text-[12px] font-bold flex items-center justify-center">
+                    {item.badge}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -754,6 +797,7 @@ function AppInner() {
               q={q}
               month={month}
               who={who}
+              pendingCnCount={pendingCnCount}
               onMonthChange={setMonth}
               onWhoChange={setWho}
               onSelectTx={(tx) => {
@@ -766,6 +810,7 @@ function AppInner() {
                 setTxPreset({ mode: 'chi', ngay });
                 setTxModalOpen(true);
               }}
+              onGoAccounts={() => setTab('accounts')}
             />
           )}
 
@@ -775,8 +820,10 @@ function AppInner() {
               q={q}
               month={month}
               who={who}
+              bcByMonth={bcByMonth}
               onMonthChange={setMonth}
               onWhoChange={setWho}
+              onRequestMonthAssets={loadBcNetForMonth}
             />
           )}
 
@@ -795,7 +842,7 @@ function AppInner() {
                   den_tai_khoan_id: denAccId,
                 });
                 if (res) {
-                  showToast('Đã nhận khoản chuyển.', 'ok');
+                  showToast('Đã xác nhận & chốt khoản chuyển.', 'ok');
                   reloadBoot(true);
                   loadBcNet();
                 }
@@ -805,6 +852,24 @@ function AppInner() {
                 if (res) {
                   showToast('Đã từ chối khoản chuyển.', 'ok');
                   reloadBoot(true);
+                }
+              }}
+              onSyncTransfer={async (cnId, syncMode) => {
+                const res = await runOnline('cn.sync', {
+                  id: cnId,
+                  mode: syncMode,
+                });
+                if (res) {
+                  showToast(
+                    syncMode === 'apply'
+                      ? 'Đã cập nhật giao dịch theo người kia.'
+                      : syncMode === 'delete_mine'
+                      ? 'Đã xóa khoản chuyển của bạn.'
+                      : 'Đã đánh dấu chốt khớp.',
+                    'ok'
+                  );
+                  reloadBoot(true);
+                  loadBcNet();
                 }
               }}
               onAssignDiff={(preset) => {
@@ -889,13 +954,20 @@ function AppInner() {
                 key={item.id}
                 type="button"
                 onClick={() => setTab(item.id)}
-                className={`flex flex-col items-center justify-center gap-1 cursor-pointer ${
+                className={`relative flex flex-col items-center justify-center gap-1 cursor-pointer ${
                   active
                     ? 'text-[#EF5350]'
                     : 'text-slate-500 dark:text-slate-400'
                 }`}
               >
-                <Icon className="w-5 h-5" />
+                <div className="relative">
+                  <Icon className="w-5 h-5" />
+                  {!!item.badge && item.badge > 0 && (
+                    <span className="absolute -top-1.5 -right-2.5 min-w-4 h-4 px-1 rounded-full bg-teal-700 text-white text-[11px] font-bold flex items-center justify-center">
+                      {item.badge}
+                    </span>
+                  )}
+                </div>
                 <span className="text-[13px] font-semibold tracking-tight">
                   {item.label}
                 </span>

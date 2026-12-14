@@ -72,7 +72,7 @@ export interface InternalTransfer {
   den_nguoi_id: string;
   den_tai_khoan_id: string;
   so_tien_kvnd: number;
-  trang_thai: 'cho_xac_nhan' | 'da_xac_nhan' | 'da_huy';
+  trang_thai: 'cho_xac_nhan' | 'cho_doi_chieu' | 'da_xac_nhan' | 'da_huy';
   ly_do: string;
   ghi_chu: string;
   cap_nhat_luc: string;
@@ -136,6 +136,7 @@ export interface BcNetAccountBalance {
 export interface BcNetData {
   tai_khoan: BcNetAccountBalance[];
   ty_gia_usd: number | null;
+  ngay?: string;
 }
 
 export type AppTab = 'trans' | 'stats' | 'accounts' | 'more';
@@ -157,4 +158,5 @@ export interface DraftPreset {
   amt2?: string;
   note?: string;
   cs?: string;
+  cnId?: string;
 }

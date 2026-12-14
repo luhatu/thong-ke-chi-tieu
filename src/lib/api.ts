@@ -366,8 +366,29 @@ export function demoExecute(
   if (action === 'tx.add') {
     const acc = next.tk.find((a) => a.id === p.tai_khoan_id);
     const n = Number(p.so_tien);
+    const kvnd = acc?.tien_te === 'USD' ? r1(n * rate) : n;
+    const txId = p.id || nid('t');
+    let chuyenId = '';
+    if (p.doi_tac_id && (p.loai === 'chi' || p.loai === 'thu')) {
+      chuyenId = 'tc_' + txId;
+      pt.ChuyenNoiBo = [
+        {
+          id: chuyenId,
+          ngay: p.ngay || today(),
+          tu_nguoi_id: p.loai === 'chi' ? next.me.id : p.doi_tac_id,
+          tu_tai_khoan_id: p.loai === 'chi' ? p.tai_khoan_id : '',
+          den_nguoi_id: p.loai === 'thu' ? next.me.id : p.doi_tac_id,
+          den_tai_khoan_id: p.loai === 'thu' ? p.tai_khoan_id : '',
+          so_tien_kvnd: kvnd,
+          trang_thai: 'cho_xac_nhan',
+          ly_do: `thu_chi|by:${next.me.id}|to:${p.doi_tac_id}|loai:${p.loai}|tx:${txId}|dm:${p.danh_muc_id || ''}`,
+          ghi_chu: p.ghi_chu || '',
+          cap_nhat_luc: new Date().toISOString(),
+        },
+      ];
+    }
     const row: Transaction = {
-      id: p.id || nid('t'),
+      id: txId,
       ngay: p.ngay || today(),
       nguoi_id: next.me.id,
       loai: p.loai,
@@ -375,10 +396,10 @@ export function demoExecute(
       tai_khoan_den_id: p.tai_khoan_den_id || '',
       danh_muc_id: p.danh_muc_id || '',
       so_tien_nguyen_te: n,
-      so_tien_kvnd: acc?.tien_te === 'USD' ? r1(n * rate) : n,
+      so_tien_kvnd: kvnd,
       so_tien_den: p.so_tien_den ?? (p.loai === 'chuyen' ? n : null),
       ghi_chu: p.ghi_chu || '',
-      chuyen_id: '',
+      chuyen_id: chuyenId,
       doi_soat_id: p.doi_soat_id || '',
       la_dieu_chinh: 0,
       trang_thai: 'ok',
@@ -403,11 +424,92 @@ export function demoExecute(
           }
         }
       }
+      if (cur.chuyen_id) {
+        const cn = next.cn.find((x) => x.id === cur.chuyen_id);
+        if (cn) {
+          const otherId =
+            cn.tu_nguoi_id === next.me.id ? cn.den_nguoi_id : cn.tu_nguoi_id;
+          const hasPartner = next.gd.some(
+            (x) =>
+              x.chuyen_id === cn.id &&
+              x.nguoi_id === otherId &&
+              x.trang_thai === 'ok'
+          );
+          const nextCn = {
+            ...cn,
+            ngay: updated.ngay,
+            so_tien_kvnd: updated.so_tien_kvnd,
+            ghi_chu: updated.ghi_chu,
+            cap_nhat_luc: new Date().toISOString(),
+          };
+          if (cur.loai === 'chuyen_di' || cur.loai === 'chi') {
+            nextCn.tu_tai_khoan_id = updated.tai_khoan_id;
+          } else {
+            nextCn.den_tai_khoan_id = updated.tai_khoan_id;
+          }
+          if (
+            hasPartner &&
+            (cn.trang_thai === 'da_xac_nhan' || cn.trang_thai === 'cho_doi_chieu')
+          ) {
+            nextCn.trang_thai = 'cho_doi_chieu';
+            nextCn.ly_do = `sua|by:${next.me.id}|to:${otherId}|cu:${cn.so_tien_kvnd}|moi:${updated.so_tien_kvnd}|tx:${cur.id}`;
+          }
+          pt.ChuyenNoiBo = [nextCn];
+        }
+      } else if (p.doi_tac_id && (cur.loai === 'chi' || cur.loai === 'thu')) {
+        const cnId = 'tc_' + cur.id;
+        updated.chuyen_id = cnId;
+        pt.ChuyenNoiBo = [
+          {
+            id: cnId,
+            ngay: updated.ngay,
+            tu_nguoi_id: cur.loai === 'chi' ? next.me.id : p.doi_tac_id,
+            tu_tai_khoan_id: cur.loai === 'chi' ? updated.tai_khoan_id : '',
+            den_nguoi_id: cur.loai === 'thu' ? next.me.id : p.doi_tac_id,
+            den_tai_khoan_id: cur.loai === 'thu' ? updated.tai_khoan_id : '',
+            so_tien_kvnd: updated.so_tien_kvnd,
+            trang_thai: 'cho_xac_nhan',
+            ly_do: `thu_chi|by:${next.me.id}|to:${p.doi_tac_id}|loai:${cur.loai}|tx:${cur.id}|dm:${updated.danh_muc_id}`,
+            ghi_chu: updated.ghi_chu,
+            cap_nhat_luc: new Date().toISOString(),
+          },
+        ];
+      }
       pt.SoGiaoDich = [updated];
     }
   } else if (action === 'tx.del') {
     const cur = next.gd.find((t) => t.id === p.id);
-    if (cur) pt.SoGiaoDich = [{ ...cur, trang_thai: 'huy' }];
+    if (cur) {
+      pt.SoGiaoDich = [{ ...cur, trang_thai: 'huy' }];
+      if (cur.chuyen_id) {
+        const cn = next.cn.find((x) => x.id === cur.chuyen_id);
+        if (cn && cn.trang_thai !== 'da_huy') {
+          const otherId =
+            cn.tu_nguoi_id === next.me.id ? cn.den_nguoi_id : cn.tu_nguoi_id;
+          const hasPartner = next.gd.some(
+            (x) =>
+              x.chuyen_id === cn.id &&
+              x.nguoi_id === otherId &&
+              x.trang_thai === 'ok'
+          );
+          pt.ChuyenNoiBo = [
+            hasPartner
+              ? {
+                  ...cn,
+                  trang_thai: 'cho_doi_chieu',
+                  ly_do: `xoa|by:${next.me.id}|to:${otherId}|cu:${cur.so_tien_kvnd}|moi:0|tx:${cur.id}`,
+                  cap_nhat_luc: new Date().toISOString(),
+                }
+              : {
+                  ...cn,
+                  trang_thai: 'da_huy',
+                  ly_do: 'Người tạo đã hủy',
+                  cap_nhat_luc: new Date().toISOString(),
+                },
+          ];
+        }
+      }
+    }
   } else if (action === 'cs.set') {
     const acc = next.tk.find((a) => a.id === p.tai_khoan_id);
     if (acc) {
@@ -466,21 +568,25 @@ export function demoExecute(
   } else if (action === 'cn.confirm') {
     const cn = next.cn.find((x) => x.id === p.id);
     if (cn) {
+      const isDen = cn.den_nguoi_id === next.me.id;
+      const isTc = cn.ly_do.startsWith('thu_chi|') || cn.id.startsWith('tc_');
+      const accId = p.den_tai_khoan_id || p.tai_khoan_id;
       pt.ChuyenNoiBo = [
         {
           ...cn,
-          den_tai_khoan_id: p.den_tai_khoan_id,
+          ...(isDen ? { den_tai_khoan_id: accId } : { tu_tai_khoan_id: accId }),
           trang_thai: 'da_xac_nhan',
+          ly_do: isTc ? cn.ly_do : '',
           cap_nhat_luc: new Date().toISOString(),
         },
       ];
       pt.SoGiaoDich = [
         {
-          id: cn.id + '-n',
-          ngay: today(),
+          id: cn.id + (isDen ? '-n' : '-d'),
+          ngay: cn.ngay || today(),
           nguoi_id: next.me.id,
-          loai: 'chuyen_den',
-          tai_khoan_id: p.den_tai_khoan_id,
+          loai: isDen ? 'chuyen_den' : 'chuyen_di',
+          tai_khoan_id: accId,
           tai_khoan_den_id: '',
           danh_muc_id: '',
           so_tien_kvnd: cn.so_tien_kvnd,
@@ -506,7 +612,7 @@ export function demoExecute(
       den_nguoi_id: next.me.id,
       den_tai_khoan_id: p.den_tai_khoan_id,
       so_tien_kvnd: n,
-      trang_thai: 'da_xac_nhan' as const,
+      trang_thai: 'cho_xac_nhan' as const,
       ly_do: '',
       ghi_chu: p.ghi_chu || '',
       cap_nhat_luc: new Date().toISOString(),
@@ -531,17 +637,89 @@ export function demoExecute(
     };
     pt.ChuyenNoiBo = [cnRow];
     pt.SoGiaoDich = [txRow];
+  } else if (action === 'cn.sync') {
+    const cn = next.cn.find((x) => x.id === p.id);
+    if (cn) {
+      const mode = p.mode || 'dismiss';
+      const isTc = cn.ly_do.startsWith('thu_chi|') || cn.id.startsWith('tc_');
+      const myTxs = next.gd.filter(
+        (t) =>
+          t.chuyen_id === cn.id &&
+          t.nguoi_id === next.me.id &&
+          t.trang_thai === 'ok'
+      );
+      const otherId =
+        cn.tu_nguoi_id === next.me.id ? cn.den_nguoi_id : cn.tu_nguoi_id;
+      const otherOk = next.gd.some(
+        (t) =>
+          t.chuyen_id === cn.id && t.nguoi_id === otherId && t.trang_thai === 'ok'
+      );
+      if (mode === 'apply') {
+        pt.SoGiaoDich = myTxs.map((t) => ({
+          ...t,
+          ngay: cn.ngay,
+          so_tien_kvnd: cn.so_tien_kvnd,
+          so_tien_nguyen_te: cn.so_tien_kvnd,
+          ghi_chu: cn.ghi_chu,
+        }));
+        pt.ChuyenNoiBo = [
+          {
+            ...cn,
+            trang_thai: 'da_xac_nhan',
+            ly_do: isTc ? cn.ly_do : '',
+            cap_nhat_luc: new Date().toISOString(),
+          },
+        ];
+      } else if (mode === 'delete_mine') {
+        pt.SoGiaoDich = myTxs.map((t) => ({ ...t, trang_thai: 'huy' as const }));
+        pt.ChuyenNoiBo = [
+          {
+            ...cn,
+            trang_thai: otherOk ? 'da_xac_nhan' : 'da_huy',
+            ly_do: otherOk ? '' : 'Cả hai bên đã hủy',
+            cap_nhat_luc: new Date().toISOString(),
+          },
+        ];
+      } else {
+        pt.ChuyenNoiBo = [
+          {
+            ...cn,
+            trang_thai: otherOk || myTxs.length ? 'da_xac_nhan' : 'da_huy',
+            ly_do: isTc ? cn.ly_do : '',
+            cap_nhat_luc: new Date().toISOString(),
+          },
+        ];
+      }
+    }
   } else if (action === 'cn.cancel') {
     const cn = next.cn.find((x) => x.id === p.id);
     if (cn) {
-      pt.ChuyenNoiBo = [
-        {
-          ...cn,
-          trang_thai: 'da_huy',
-          ly_do: cn.tu_nguoi_id === next.me.id ? 'Người gửi hủy' : 'Người nhận từ chối',
-          cap_nhat_luc: new Date().toISOString(),
-        },
-      ];
+      const isTc = cn.ly_do.startsWith('thu_chi|') || cn.id.startsWith('tc_');
+      if (isTc) {
+        pt.ChuyenNoiBo = [
+          {
+            ...cn,
+            trang_thai: 'da_xac_nhan',
+            cap_nhat_luc: new Date().toISOString(),
+          },
+        ];
+      } else {
+        pt.ChuyenNoiBo = [
+          {
+            ...cn,
+            trang_thai: 'da_huy',
+            ly_do:
+              cn.tu_nguoi_id === next.me.id
+                ? 'Người gửi hủy'
+                : 'Người nhận từ chối',
+            cap_nhat_luc: new Date().toISOString(),
+          },
+        ];
+        const huyTxs = next.gd
+          .filter((t) => t.chuyen_id === cn.id && t.trang_thai === 'ok' && t.loai === 'chuyen_den')
+          .map((t) => ({ ...t, trang_thai: 'huy' as const }));
+        if (huyTxs.length) pt.SoGiaoDich = huyTxs;
+      }
     }
   } else if (action === 'tg.set') {
     pt.TyGia = [

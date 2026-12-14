@@ -458,3 +458,185 @@ export const needAmt2 = (D: BootData, from: string, to: string) => {
   const b = to && !to.startsWith('u:') ? accById(D, to) : null;
   return !!(a && b && a.tien_te !== b.tien_te);
 };
+
+export interface CnNotificationMeta {
+  kind: 'confirm_in' | 'confirm_out' | 'thu_chi' | 'edit_sync' | 'delete_sync';
+  byUserId: string;
+  targetUserId: string;
+  oldAmt?: number;
+  newAmt?: number;
+  srcLoai?: 'chi' | 'thu';
+  dmId?: string;
+  txId?: string;
+}
+
+export function parseCnMeta(cn: BootData['cn'][number]): {
+  tag: string;
+  by?: string;
+  to?: string;
+  cu?: number;
+  moi?: number;
+  loai?: 'chi' | 'thu';
+  dm?: string;
+  tx?: string;
+} {
+  const raw = cn.ly_do || '';
+  const parts = raw.split('|');
+  const tag = parts[0] || '';
+  const map: Record<string, string> = {};
+  for (let i = 1; i < parts.length; i++) {
+    const idx = parts[i].indexOf(':');
+    if (idx > 0) map[parts[i].slice(0, idx)] = parts[i].slice(idx + 1);
+  }
+  return {
+    tag,
+    by: map.by,
+    to: map.to,
+    cu: map.cu !== undefined ? Number(map.cu) : undefined,
+    moi: map.moi !== undefined ? Number(map.moi) : undefined,
+    loai: map.loai === 'chi' || map.loai === 'thu' ? map.loai : undefined,
+    dm: map.dm,
+    tx: map.tx,
+  };
+}
+
+export interface PendingCnItem {
+  cn: BootData['cn'][number];
+  meta: CnNotificationMeta;
+}
+
+export function getPendingCnForUser(D: BootData, uid: string): PendingCnItem[] {
+  const out: PendingCnItem[] = [];
+  for (const cn of D.cn) {
+    if (cn.tu_nguoi_id !== uid && cn.den_nguoi_id !== uid) continue;
+    const p = parseCnMeta(cn);
+    if (cn.trang_thai === 'cho_xac_nhan') {
+      if (p.tag === 'thu_chi' || cn.id.startsWith('tc_')) {
+        const target = p.to || (p.by === cn.tu_nguoi_id ? cn.den_nguoi_id : cn.tu_nguoi_id);
+        if (target === uid) {
+          out.push({
+            cn,
+            meta: {
+              kind: 'thu_chi',
+              byUserId: p.by || (uid === cn.tu_nguoi_id ? cn.den_nguoi_id : cn.tu_nguoi_id),
+              targetUserId: uid,
+              srcLoai: p.loai || (cn.tu_tai_khoan_id ? 'chi' : 'thu'),
+              dmId: p.dm,
+              txId: p.tx,
+            },
+          });
+        }
+      } else if (cn.den_nguoi_id === uid && !cn.den_tai_khoan_id) {
+        out.push({
+          cn,
+          meta: {
+            kind: 'confirm_in',
+            byUserId: cn.tu_nguoi_id,
+            targetUserId: uid,
+          },
+        });
+      } else if (cn.tu_nguoi_id === uid && !cn.tu_tai_khoan_id && cn.den_tai_khoan_id) {
+        out.push({
+          cn,
+          meta: {
+            kind: 'confirm_out',
+            byUserId: cn.den_nguoi_id,
+            targetUserId: uid,
+          },
+        });
+      }
+    } else if (cn.trang_thai === 'cho_doi_chieu') {
+      const target = p.to || (p.by === cn.tu_nguoi_id ? cn.den_nguoi_id : cn.tu_nguoi_id);
+      if (target === uid) {
+        out.push({
+          cn,
+          meta: {
+            kind: p.tag === 'xoa' ? 'delete_sync' : 'edit_sync',
+            byUserId: p.by || (uid === cn.tu_nguoi_id ? cn.den_nguoi_id : cn.tu_nguoi_id),
+            targetUserId: uid,
+            oldAmt: p.cu,
+            newAmt: p.moi,
+            txId: p.tx,
+          },
+        });
+      }
+    }
+  }
+  return out.sort((a, b) => (b.cn.cap_nhat_luc || b.cn.ngay).localeCompare(a.cn.cap_nhat_luc || a.cn.ngay));
+}
+
+export function usdRateAtDate(D: BootData, cutoffDate: string): number {
+  let best: { ngay: string; kvnd_moi_don_vi: number } | null = null;
+  let earliest: { ngay: string; kvnd_moi_don_vi: number } | null = null;
+  for (const t of D.tg) {
+    if (t.tien_te !== 'USD') continue;
+    if (!earliest || t.ngay < earliest.ngay) earliest = t;
+    if (t.ngay <= cutoffDate && (!best || t.ngay >= best.ngay)) best = t;
+  }
+  return (best || earliest)?.kvnd_moi_don_vi || 0;
+}
+
+export function balanceAtDate(
+  D: BootData,
+  q: QueueItem[],
+  acc: Account,
+  userId: string,
+  cutoffDate: string
+): { co: boolean; nat: number; kvnd: number } {
+  if (userId !== D.me.id) {
+    return { co: false, nat: 0, kvnd: 0 };
+  }
+  const txs = viewGd(D, q).filter(
+    (t) =>
+      t.trang_thai === 'ok' &&
+      t.nguoi_id === userId &&
+      (t.tai_khoan_id === acc.id || t.tai_khoan_den_id === acc.id)
+  );
+  const cmp = (a: Checkpoint, b: Checkpoint) =>
+    a.ngay < b.ngay
+      ? -1
+      : a.ngay > b.ngay
+      ? 1
+      : a.chot_luc < b.chot_luc
+      ? -1
+      : a.chot_luc > b.chot_luc
+      ? 1
+      : 0;
+  const cps = viewCs(D, q)
+    .filter((c) => c.tai_khoan_id === acc.id)
+    .sort(cmp);
+  const rate = acc.tien_te === 'USD' ? usdRateAtDate(D, cutoffDate) || 1 : 1;
+
+  const cpsBefore = cps.filter((c) => c.ngay <= cutoffDate);
+  if (cpsBefore.length) {
+    const cp = cpsBefore[cpsBefore.length - 1];
+    let nat = cp.so_nguyen_te;
+    txs.forEach((t) => {
+      if (!inRange(t, cp) && t.ngay <= cutoffDate) nat += tacDong(t, acc.id);
+    });
+    nat = rnd(acc, nat);
+    return { co: true, nat, kvnd: r1(nat * rate) };
+  }
+
+  const md = txs.find((t) => t.loai === 'mo_dau');
+  if (md && md.ngay <= cutoffDate) {
+    let nat = 0;
+    txs.forEach((t) => {
+      if (t.ngay <= cutoffDate) nat += tacDong(t, acc.id);
+    });
+    nat = rnd(acc, nat);
+    return { co: true, nat, kvnd: r1(nat * rate) };
+  }
+
+  if (cps.length && txs.some((t) => t.ngay <= cutoffDate)) {
+    const firstCp = cps[0];
+    let nat = firstCp.so_nguyen_te;
+    txs.forEach((t) => {
+      if (t.ngay > cutoffDate && inRange(t, firstCp)) nat -= tacDong(t, acc.id);
+    });
+    nat = rnd(acc, nat);
+    return { co: true, nat, kvnd: r1(nat * rate) };
+  }
+
+  return { co: false, nat: 0, kvnd: 0 };
+}

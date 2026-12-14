@@ -66,3 +66,8 @@ export function shiftMonth(ym: string, delta: number): string {
   const [y, m] = ym.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1 + delta, 1)).toISOString().slice(0, 7);
 }
+
+export function monthEndDate(ym: string): string {
+  const [y, m] = ym.split('-').map(Number);
+  return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+}

@@ -56,6 +56,8 @@ interface TransactionModalProps {
       amt2?: number;
       note: string;
       cs?: string;
+      cnId?: string;
+      doi_tac_id?: string;
     }
   ) => void;
   onSaveEdit: (tx: Transaction, patch: Record<string, any>) => void;
@@ -88,6 +90,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const [dm, setDm] = useState('');
   const [to, setTo] = useState('');
   const [note, setNote] = useState('');
+  const [partnerId, setPartnerId] = useState('');
+  const [initialPartnerId, setInitialPartnerId] = useState('');
   const [picker, setPicker] = useState<PickerTarget>(null);
   const [err, setErr] = useState('');
 
@@ -144,6 +148,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     setAmt(p?.amt || '');
     setAmt2(p?.amt2 || '');
     setNote(p?.note || '');
+    setPartnerId('');
+    setInitialPartnerId('');
   };
 
   useEffect(() => {
@@ -152,10 +158,15 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     setPicker(null);
 
     if (editingTx) {
+      const cn = editingTx.chuyen_id
+        ? D.cn.find((c) => c.id === editingTx.chuyen_id)
+        : undefined;
+      const isFamilyTransfer =
+        editingTx.loai === 'chuyen_di' || editingTx.loai === 'chuyen_den';
       const m =
         editingTx.loai === 'thu'
           ? 'thu'
-          : editingTx.loai === 'chuyen'
+          : editingTx.loai === 'chuyen' || isFamilyTransfer
           ? 'chuyen'
           : 'chi';
       setMode(m);
@@ -163,10 +174,30 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       setCalMonth(editingTx.ngay.slice(0, 7));
       setAmt(String(editingTx.so_tien_nguyen_te));
       setAmt2(editingTx.so_tien_den != null ? String(editingTx.so_tien_den) : '');
-      setAcc(editingTx.tai_khoan_id);
+      if (editingTx.loai === 'chuyen_di') {
+        setAcc(editingTx.tai_khoan_id);
+        setTo(cn ? 'u:' + cn.den_nguoi_id : 'u:' + (otherUsers[0]?.id || ''));
+      } else if (editingTx.loai === 'chuyen_den') {
+        setAcc(
+          cn ? 'from_u:' + cn.tu_nguoi_id : 'from_u:' + (otherUsers[0]?.id || '')
+        );
+        setTo(editingTx.tai_khoan_id);
+      } else {
+        setAcc(editingTx.tai_khoan_id);
+        setTo(editingTx.tai_khoan_den_id);
+      }
       setDm(editingTx.danh_muc_id);
-      setTo(editingTx.tai_khoan_den_id);
       setNote(editingTx.ghi_chu || '');
+      const linkedPartner =
+        (editingTx.loai === 'chi' || editingTx.loai === 'thu') &&
+        cn &&
+        (cn.ly_do.startsWith('thu_chi|') || cn.id.startsWith('tc_'))
+          ? cn.tu_nguoi_id === D.me.id
+            ? cn.den_nguoi_id
+            : cn.tu_nguoi_id
+          : '';
+      setPartnerId(linkedPartner);
+      setInitialPartnerId(linkedPartner);
     } else {
       const m = preset?.mode || 'chi';
       setMode(m);
@@ -179,7 +210,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const isReadOnly =
     !!editingTx &&
     (editingTx.nguoi_id !== D.me.id ||
-      !['chi', 'thu', 'chuyen'].includes(editingTx.loai));
+      !['chi', 'thu', 'chuyen', 'chuyen_di', 'chuyen_den'].includes(editingTx.loai));
 
   const isDeletableSystem =
     !!editingTx &&
@@ -191,6 +222,10 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       ? D.cn.find((c) => c.id === editingTx.chuyen_id)
       : undefined;
 
+  const isEditingFamilyTransfer =
+    !!editingTx &&
+    (editingTx.loai === 'chuyen_di' || editingTx.loai === 'chuyen_den');
+
   const canCancelTransfer =
     !!editingTx &&
     editingTx.nguoi_id === D.me.id &&
@@ -198,7 +233,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     pendingCn?.trang_thai === 'cho_xac_nhan';
 
   const isReceiveFromUser =
-    mode === 'chuyen' && !editingTx && acc.startsWith('from_u:');
+    mode === 'chuyen' && acc.startsWith('from_u:');
   const sourceUser = isReceiveFromUser
     ? D.users.find((u) => u.id === acc.slice(7))
     : null;
@@ -207,7 +242,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const targetUser = to.startsWith('u:')
     ? D.users.find((u) => u.id === to.slice(2))
     : null;
-  const pendingFromSource = isReceiveFromUser && sourceUser
+  const pendingFromSource = !editingTx && isReceiveFromUser && sourceUser
     ? D.cn.filter(
         (c) =>
           c.tu_nguoi_id === sourceUser.id &&
@@ -262,6 +297,22 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       return;
     }
     if (mode === 'chuyen') {
+      if (isEditingFamilyTransfer && editingTx) {
+        const myAccId = editingTx.loai === 'chuyen_di' ? acc : to;
+        const myAcc = accById(D, myAccId);
+        if (!myAcc || myAcc.tien_te !== 'VND') {
+          setErr('Chuyển khoản thành viên gia đình chỉ hỗ trợ tài khoản VND.');
+          return;
+        }
+        const patch: Record<string, any> = {};
+        if (parsedAmt !== editingTx.so_tien_nguyen_te) patch.so_tien = parsedAmt;
+        if (myAccId !== editingTx.tai_khoan_id) patch.tai_khoan_id = myAccId;
+        if (ngay !== editingTx.ngay) patch.ngay = ngay;
+        if (note.trim() !== (editingTx.ghi_chu || ''))
+          patch.ghi_chu = note.trim();
+        onSaveEdit(editingTx, patch);
+        return;
+      }
       if (isReceiveFromUser) {
         if (!to || to.startsWith('u:')) {
           setErr('Vui lòng chọn tài khoản nhận của bạn.');
@@ -319,6 +370,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           amt: parsedAmt,
           amt2: parsedAmt2,
           note: note.trim(),
+          cnId: preset?.cnId,
         });
       }
       return;
@@ -336,6 +388,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       if (dm !== editingTx.danh_muc_id) patch.danh_muc_id = dm;
       if (ngay !== editingTx.ngay) patch.ngay = ngay;
       if (note.trim() !== (editingTx.ghi_chu || '')) patch.ghi_chu = note.trim();
+      if (partnerId !== initialPartnerId) patch.doi_tac_id = partnerId;
       onSaveEdit(editingTx, patch);
     } else {
       onSaveNew(mode, {
@@ -346,6 +399,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         amt: parsedAmt,
         note: note.trim(),
         cs: preset?.cs,
+        cnId: preset?.cnId,
+        doi_tac_id: partnerId || undefined,
       });
     }
   };
@@ -785,19 +840,23 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                       ? 'Đơn vị nghìn đồng (vd: 50 = 50,000đ)'
                       : 'Đơn vị USD'}
                   </span>
-                  {!editingTx && unit === 'k' && (
+                  {!isReadOnly && unit === 'k' && (
                     <div className="flex items-center gap-1 shrink-0">
-                      {[50, 100, 500].map((v) => (
+                      {(editingTx ? [-50, 50, 100, 500] : [50, 100, 500]).map((v) => (
                         <button
                           key={v}
                           type="button"
                           onClick={() => {
                             const cur = numRaw(amt);
-                            setAmt(String((isFinite(cur) && cur > 0 ? cur : 0) + v));
+                            const next = Math.max(
+                              0,
+                              (isFinite(cur) && cur > 0 ? cur : 0) + v
+                            );
+                            setAmt(next > 0 ? String(next) : '');
                           }}
                           className="px-2.5 py-1 rounded-md text-[13px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
                         >
-                          +{v}k
+                          {v > 0 ? `+${v}k` : `${v}k`}
                         </button>
                       ))}
                     </div>
@@ -828,8 +887,13 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               {/* Row 3: Account (From) */}
               <button
                 type="button"
+                disabled={isEditingFamilyTransfer && editingTx?.loai === 'chuyen_den'}
                 onClick={() => setPicker(picker === 'acc' ? null : 'acc')}
-                className="w-full flex items-center justify-between py-2.5 border-b border-slate-100 dark:border-slate-800 text-left cursor-pointer"
+                className={`w-full flex items-center justify-between py-2.5 border-b border-slate-100 dark:border-slate-800 text-left ${
+                  isEditingFamilyTransfer && editingTx?.loai === 'chuyen_den'
+                    ? 'opacity-80 cursor-default'
+                    : 'cursor-pointer'
+                }`}
               >
                 <span className="text-[13px] font-medium text-slate-500 w-24 shrink-0">
                   {mode === 'chuyen'
@@ -910,6 +974,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                       .filter(
                         (a) =>
                           a.parent_id === grp.id &&
+                          (!isEditingFamilyTransfer || a.tien_te === 'VND') &&
                           (a.trang_thai === 'mo' || a.id === acc)
                       )
                       .sort(byTT);
@@ -928,7 +993,11 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                                 type="button"
                                 onClick={() => {
                                   setAcc(a.id);
-                                  if (mode === 'chuyen' && (to === a.id || !to)) {
+                                  if (
+                                    mode === 'chuyen' &&
+                                    !isEditingFamilyTransfer &&
+                                    (to === a.id || !to)
+                                  ) {
                                     const alt = openAccs.find(
                                       (x) => x.id !== a.id
                                     );
@@ -965,8 +1034,15 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 <>
                   <button
                     type="button"
+                    disabled={
+                      isEditingFamilyTransfer && editingTx?.loai === 'chuyen_di'
+                    }
                     onClick={() => setPicker(picker === 'to' ? null : 'to')}
-                    className="w-full flex items-center justify-between py-2.5 border-b border-slate-100 dark:border-slate-800 text-left cursor-pointer"
+                    className={`w-full flex items-center justify-between py-2.5 border-b border-slate-100 dark:border-slate-800 text-left ${
+                      isEditingFamilyTransfer && editingTx?.loai === 'chuyen_di'
+                        ? 'opacity-80 cursor-default'
+                        : 'cursor-pointer'
+                    }`}
                   >
                     <span className="text-[13px] font-medium text-slate-500 w-24 shrink-0">
                       {isReceiveFromUser ? 'Vào tài khoản' : 'Đến'}
@@ -1226,6 +1302,62 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   className="flex-1 text-right text-[15px] text-slate-900 dark:text-slate-100 bg-transparent focus:outline-none placeholder:text-slate-400"
                 />
               </div>
+
+              {/* Row 6: Optional Family Member Partner tag for thu/chi reconciliation */}
+              {(mode === 'chi' || mode === 'thu') && otherUsers.length > 0 && (
+                <div className="flex items-center justify-between gap-3 py-2 border-b border-slate-100 dark:border-slate-800">
+                  <span className="text-[13px] font-medium text-slate-500 w-24 shrink-0">
+                    {mode === 'chi' ? 'Chi cho' : 'Thu từ'}
+                  </span>
+                  <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                    <button
+                      type="button"
+                      onClick={() => setPartnerId('')}
+                      className={`h-8 px-2.5 rounded-lg text-[13px] font-semibold border cursor-pointer ${
+                        !partnerId
+                          ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
+                          : 'bg-white dark:bg-[#182026] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      Không
+                    </button>
+                    {otherUsers.map((u) => (
+                      <button
+                        key={u.id}
+                        type="button"
+                        onClick={() => setPartnerId(u.id)}
+                        className={`h-8 px-2.5 rounded-lg text-[13px] font-semibold border cursor-pointer ${
+                          partnerId === u.id
+                            ? 'bg-teal-700 text-white border-teal-700'
+                            : 'bg-white dark:bg-[#182026] text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800'
+                        }`}
+                      >
+                        {u.ten}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {partnerId && (mode === 'chi' || mode === 'thu') && (
+                <div className="text-[13px] text-teal-800 dark:text-teal-200 bg-teal-50 dark:bg-teal-950/40 px-3 py-2 rounded-xl">
+                  Khoản {mode === 'chi' ? 'chi cho' : 'thu từ'}{' '}
+                  <strong>{uname(D, partnerId)}</strong> sẽ gửi thông báo để{' '}
+                  {uname(D, partnerId)} kiểm tra và chốt khớp.
+                </div>
+              )}
+
+              {isEditingFamilyTransfer && (
+                <div className="text-[13px] text-teal-800 dark:text-teal-200 bg-teal-50 dark:bg-teal-950/40 px-3 py-2 rounded-xl">
+                  Bạn có thể sửa trực tiếp số tiền, ngày, tài khoản hoặc hủy khoản chuyển này.{' '}
+                  {targetUser
+                    ? targetUser.ten
+                    : sourceUser
+                    ? sourceUser.ten
+                    : 'Người kia'}{' '}
+                  sẽ nhận thông báo để xác nhận hoặc gán lại sai lệch.
+                </div>
+              )}
 
               {preset?.cs && (
                 <div className="text-[13px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 rounded-xl">

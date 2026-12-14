@@ -38,6 +38,7 @@ import {
   computeLedger,
   defAcc,
   dispNat,
+  getPendingCnForUser,
   loaiIdx,
   mainsTk,
   myAccs,
@@ -66,6 +67,10 @@ interface AccountsTabProps {
   ) => void;
   onConfirmTransfer: (cnId: string, denTaiKhoanId: string) => void;
   onCancelTransfer: (cnId: string) => void;
+  onSyncTransfer: (
+    cnId: string,
+    mode: 'apply' | 'delete_mine' | 'dismiss'
+  ) => void;
   onAssignDiff: (preset: DraftPreset) => void;
   onSelectTx: (tx: Transaction) => void;
   onGoManageAccounts: () => void;
@@ -81,6 +86,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
   onDeleteCheckpoint,
   onConfirmTransfer,
   onCancelTransfer,
+  onSyncTransfer,
   onAssignDiff,
   onSelectTx,
   onGoManageAccounts,
@@ -106,11 +112,8 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
 
   const ledger = useMemo(() => computeLedger(D, q), [D, q]);
 
-  const incomingTransfers = useMemo(
-    () =>
-      D.cn.filter(
-        (c) => c.den_nguoi_id === D.me.id && c.trang_thai === 'cho_xac_nhan'
-      ),
+  const pendingAlerts = useMemo(
+    () => getPendingCnForUser(D, D.me.id),
     [D]
   );
 
@@ -161,7 +164,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
     ledger.nones.length +
     ledger.props.length +
     badCheckpointsCount +
-    incomingTransfers.length;
+    pendingAlerts.length;
 
   const activeAcc: Account | undefined =
     accById(D, selectedAccId) || openAccs[0];
@@ -839,66 +842,372 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
       {/* Scrollable Body */}
       <div className="flex-1 overflow-y-auto p-2.5 sm:p-4 pb-24 lg:pb-8">
         <div className="max-w-5xl mx-auto space-y-2.5">
-          {/* Incoming Family Transfers Alert */}
-          {incomingTransfers.length > 0 && (
+          {/* Family Transfer & Thu/Chi Reconciliation Notifications */}
+          {pendingAlerts.length > 0 && (
             <div className="bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 rounded-2xl p-3 space-y-2">
               <div className="flex items-center gap-2 text-[13px] font-bold text-teal-800 dark:text-teal-200">
                 <ArrowDownLeft className="w-4 h-4" />
-                <span>Khoản chuyển chờ bạn xác nhận ({incomingTransfers.length})</span>
+                <span>
+                  Thông báo chuyển khoản & thu-chi cần xác nhận ({pendingAlerts.length})
+                </span>
               </div>
               <div className="space-y-2">
-                {incomingTransfers.map((c) => {
+                {pendingAlerts.map(({ cn, meta }) => {
                   const chosenAcc =
-                    receiveAccMap[c.id] || vndOpenAccs[0]?.id || defAcc(D);
+                    receiveAccMap[cn.id] || vndOpenAccs[0]?.id || defAcc(D);
+                  const partnerName = uname(D, meta.byUserId);
+                  const myLinkedTx = D.gd.find(
+                    (t) =>
+                      t.chuyen_id === cn.id &&
+                      t.nguoi_id === D.me.id &&
+                      t.trang_thai === 'ok'
+                  );
+
+                  if (meta.kind === 'confirm_in') {
+                    return (
+                      <div
+                        key={cn.id}
+                        className="bg-white dark:bg-[#182026] rounded-xl p-2.5 border border-teal-100 dark:border-teal-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                      >
+                        <div>
+                          <div className="text-[15px] font-bold text-slate-900 dark:text-white">
+                            {partnerName} gửi{' '}
+                            <span className="font-num text-teal-700 dark:text-teal-300">
+                              {fmt(cn.so_tien_kvnd)}k
+                            </span>
+                          </div>
+                          <div className="text-[13px] text-slate-500">
+                            {dateShort(cn.ngay)}
+                            {cn.ghi_chu ? ` · ${cn.ghi_chu}` : ''}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <select
+                            value={chosenAcc}
+                            onChange={(e) =>
+                              setReceiveAccMap((prev) => ({
+                                ...prev,
+                                [cn.id]: e.target.value,
+                              }))
+                            }
+                            className="h-9 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[13px] font-medium"
+                          >
+                            {vndOpenAccs.map((a) => (
+                              <option key={a.id} value={a.id}>
+                                {accFullName(D, a)}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => onConfirmTransfer(cn.id, chosenAcc)}
+                            className="h-9 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[13px] font-semibold cursor-pointer"
+                          >
+                            Nhận
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onAssignDiff({
+                                mode: 'thu',
+                                acc: chosenAcc,
+                                ngay: cn.ngay,
+                                amt: String(cn.so_tien_kvnd),
+                                note: cn.ghi_chu || `Nhận từ ${partnerName}`,
+                                cnId: cn.id,
+                              })
+                            }
+                            className="h-9 px-2.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[13px] font-semibold cursor-pointer"
+                          >
+                            Gán lệch
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onCancelTransfer(cn.id)}
+                            aria-label="Từ chối"
+                            className="w-9 h-9 rounded-lg border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-500 hover:text-red-600 cursor-pointer"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  if (meta.kind === 'confirm_out') {
+                    return (
+                      <div
+                        key={cn.id}
+                        className="bg-white dark:bg-[#182026] rounded-xl p-2.5 border border-teal-100 dark:border-teal-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                      >
+                        <div>
+                          <div className="text-[15px] font-bold text-slate-900 dark:text-white">
+                            {partnerName} đã ghi nhận nhận{' '}
+                            <span className="font-num text-[#E53935] dark:text-[#FF6B6B]">
+                              {fmt(cn.so_tien_kvnd)}k
+                            </span>{' '}
+                            từ bạn
+                          </div>
+                          <div className="text-[13px] text-slate-500">
+                            {dateShort(cn.ngay)}
+                            {cn.ghi_chu ? ` · ${cn.ghi_chu}` : ''}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <select
+                            value={chosenAcc}
+                            onChange={(e) =>
+                              setReceiveAccMap((prev) => ({
+                                ...prev,
+                                [cn.id]: e.target.value,
+                              }))
+                            }
+                            className="h-9 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[13px] font-medium"
+                          >
+                            {vndOpenAccs.map((a) => (
+                              <option key={a.id} value={a.id}>
+                                {accFullName(D, a)}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => onConfirmTransfer(cn.id, chosenAcc)}
+                            className="h-9 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[13px] font-semibold cursor-pointer"
+                          >
+                            Ghi trừ TK
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onAssignDiff({
+                                mode: 'chi',
+                                acc: chosenAcc,
+                                ngay: cn.ngay,
+                                amt: String(cn.so_tien_kvnd),
+                                note: cn.ghi_chu || `Chuyển cho ${partnerName}`,
+                                cnId: cn.id,
+                              })
+                            }
+                            className="h-9 px-2.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[13px] font-semibold cursor-pointer"
+                          >
+                            Gán lệch
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onSyncTransfer(cn.id, 'dismiss')}
+                            className="h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-[13px] font-semibold cursor-pointer"
+                          >
+                            Đã khớp
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onCancelTransfer(cn.id)}
+                            aria-label="Từ chối"
+                            className="w-9 h-9 rounded-lg border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-500 hover:text-red-600 cursor-pointer"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  if (meta.kind === 'thu_chi') {
+                    const isSrcChi = meta.srcLoai === 'chi';
+                    return (
+                      <div
+                        key={cn.id}
+                        className="bg-white dark:bg-[#182026] rounded-xl p-2.5 border border-teal-100 dark:border-teal-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                      >
+                        <div>
+                          <div className="text-[15px] font-bold text-slate-900 dark:text-white">
+                            {partnerName} ghi{' '}
+                            {isSrcChi ? 'Chi cho bạn' : 'Thu từ bạn'}:{' '}
+                            <span
+                              className={`font-num ${
+                                isSrcChi
+                                  ? 'text-[#2563EB] dark:text-[#60A5FA]'
+                                  : 'text-[#E53935] dark:text-[#FF6B6B]'
+                              }`}
+                            >
+                              {fmt(cn.so_tien_kvnd)}k
+                            </span>
+                          </div>
+                          <div className="text-[13px] text-slate-500">
+                            {dateShort(cn.ngay)}
+                            {meta.dmId ? ` · ${catLabel(D, meta.dmId)}` : ''}
+                            {cn.ghi_chu ? ` · ${cn.ghi_chu}` : ''}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onAssignDiff({
+                                mode: isSrcChi ? 'thu' : 'chi',
+                                acc: chosenAcc,
+                                ngay: cn.ngay,
+                                amt: String(cn.so_tien_kvnd),
+                                note:
+                                  cn.ghi_chu ||
+                                  `${isSrcChi ? 'Nhận từ' : 'Chi cho'} ${partnerName}`,
+                                cnId: cn.id,
+                              })
+                            }
+                            className="h-9 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[13px] font-semibold cursor-pointer"
+                          >
+                            {isSrcChi ? 'Ghi thu / Gán lệch' : 'Ghi chi / Gán lệch'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onSyncTransfer(cn.id, 'dismiss')}
+                            className="h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-[13px] font-semibold cursor-pointer"
+                          >
+                            Đã khớp
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  if (meta.kind === 'edit_sync') {
+                    const oldVal =
+                      meta.oldAmt !== undefined
+                        ? meta.oldAmt
+                        : myLinkedTx?.so_tien_kvnd ?? cn.so_tien_kvnd;
+                    const newVal =
+                      meta.newAmt !== undefined ? meta.newAmt : cn.so_tien_kvnd;
+                    const delta = r1(newVal - oldVal);
+                    const myIsReceiver = myLinkedTx?.loai === 'chuyen_den';
+                    const diffMode: 'chi' | 'thu' = myIsReceiver
+                      ? delta >= 0
+                        ? 'thu'
+                        : 'chi'
+                      : delta >= 0
+                      ? 'chi'
+                      : 'thu';
+                    const diffAmt =
+                      Math.abs(delta) > 0 ? Math.abs(delta) : newVal;
+
+                    return (
+                      <div
+                        key={cn.id}
+                        className="bg-white dark:bg-[#182026] rounded-xl p-2.5 border border-amber-200 dark:border-amber-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                      >
+                        <div>
+                          <div className="text-[15px] font-bold text-slate-900 dark:text-white">
+                            {partnerName} đã sửa khoản chuyển:{' '}
+                            <span className="font-num text-slate-500 line-through">
+                              {fmt(oldVal)}k
+                            </span>{' '}
+                            →{' '}
+                            <span className="font-num text-amber-700 dark:text-amber-300">
+                              {fmt(newVal)}k
+                            </span>
+                          </div>
+                          <div className="text-[13px] text-slate-500">
+                            {dateShort(cn.ngay)}
+                            {cn.ghi_chu ? ` · ${cn.ghi_chu}` : ''}
+                            {delta !== 0
+                              ? ` · Chênh lệch ${signed(delta)}k`
+                              : ' · Thay đổi ngày / ghi chú'}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => onSyncTransfer(cn.id, 'apply')}
+                            className="h-9 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[13px] font-semibold cursor-pointer"
+                          >
+                            Cập nhật theo {partnerName}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onAssignDiff({
+                                mode: diffMode,
+                                acc: myLinkedTx?.tai_khoan_id || chosenAcc,
+                                ngay: cn.ngay,
+                                amt: String(diffAmt),
+                                note: `Chỉnh lệch chuyển với ${partnerName}`,
+                                cnId: cn.id,
+                              })
+                            }
+                            className="h-9 px-2.5 rounded-lg bg-[#EF5350] hover:bg-[#E53935] text-white text-[13px] font-semibold cursor-pointer"
+                          >
+                            Gán sai lệch
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onSyncTransfer(cn.id, 'dismiss')}
+                            className="h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-[13px] font-semibold cursor-pointer"
+                          >
+                            Đã khớp
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  // meta.kind === 'delete_sync'
+                  const oldVal =
+                    meta.oldAmt !== undefined
+                      ? meta.oldAmt
+                      : myLinkedTx?.so_tien_kvnd ?? cn.so_tien_kvnd;
+                  const myIsReceiver = myLinkedTx?.loai === 'chuyen_den';
                   return (
                     <div
-                      key={c.id}
-                      className="bg-white dark:bg-[#182026] rounded-xl p-2.5 border border-teal-100 dark:border-teal-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                      key={cn.id}
+                      className="bg-white dark:bg-[#182026] rounded-xl p-2.5 border border-rose-200 dark:border-rose-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                     >
                       <div>
                         <div className="text-[15px] font-bold text-slate-900 dark:text-white">
-                          {uname(D, c.tu_nguoi_id)} gửi{' '}
-                          <span className="font-num text-teal-700 dark:text-teal-300">
-                            {fmt(c.so_tien_kvnd)}k
+                          {partnerName} đã xóa khoản chuyển{' '}
+                          <span className="font-num text-[#E53935] dark:text-[#FF6B6B]">
+                            {fmt(oldVal)}k
                           </span>
                         </div>
                         <div className="text-[13px] text-slate-500">
-                          {dateShort(c.ngay)}
-                          {c.ghi_chu ? ` · ${c.ghi_chu}` : ''}
+                          {dateShort(cn.ngay)}
+                          {cn.ghi_chu ? ` · ${cn.ghi_chu}` : ''}
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2">
-                        <select
-                          value={chosenAcc}
-                          onChange={(e) =>
-                            setReceiveAccMap((prev) => ({
-                              ...prev,
-                              [c.id]: e.target.value,
-                            }))
-                          }
-                          className="h-9 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[13px] font-medium"
-                        >
-                          {vndOpenAccs.map((a) => (
-                            <option key={a.id} value={a.id}>
-                              {accFullName(D, a)}
-                            </option>
-                          ))}
-                        </select>
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => onConfirmTransfer(c.id, chosenAcc)}
-                          className="h-9 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[13px] font-semibold cursor-pointer"
+                          onClick={() => onSyncTransfer(cn.id, 'delete_mine')}
+                          className="h-9 px-3 rounded-lg bg-[#EF5350] hover:bg-[#E53935] text-white text-[13px] font-semibold cursor-pointer"
                         >
-                          Nhận
+                          Xóa khoản của tôi
                         </button>
                         <button
                           type="button"
-                          onClick={() => onCancelTransfer(c.id)}
-                          aria-label="Từ chối"
-                          className="w-9 h-9 rounded-lg border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-500 hover:text-red-600 cursor-pointer"
+                          onClick={() =>
+                            onAssignDiff({
+                              mode: myIsReceiver ? 'chi' : 'thu',
+                              acc: myLinkedTx?.tai_khoan_id || chosenAcc,
+                              ngay: cn.ngay,
+                              amt: String(oldVal),
+                              note: `Gán lại lệch do ${partnerName} xóa chuyển khoản`,
+                              cnId: cn.id,
+                            })
+                          }
+                          className="h-9 px-2.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[13px] font-semibold cursor-pointer"
                         >
-                          <X className="w-4 h-4" />
+                          Gán sai lệch
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onSyncTransfer(cn.id, 'dismiss')}
+                          className="h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-[13px] font-semibold cursor-pointer"
+                        >
+                          Giữ lại & Đã khớp
                         </button>
                       </div>
                     </div>

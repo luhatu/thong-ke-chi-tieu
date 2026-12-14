@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
+  Bell,
   CalendarDays,
   ChevronLeft,
   ChevronRight,
@@ -35,10 +36,12 @@ interface TransactionsTabProps {
   q: QueueItem[];
   month: string;
   who: 'me' | 'all';
+  pendingCnCount?: number;
   onMonthChange: (m: string) => void;
   onWhoChange: (w: 'me' | 'all') => void;
   onSelectTx: (tx: Transaction) => void;
   onQuickAddDate: (ngay: string) => void;
+  onGoAccounts?: () => void;
 }
 
 export const TransactionsTab: React.FC<TransactionsTabProps> = ({
@@ -46,10 +49,12 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
   q,
   month,
   who,
+  pendingCnCount = 0,
   onMonthChange,
   onWhoChange,
   onSelectTx,
   onQuickAddDate,
+  onGoAccounts,
 }) => {
   const [subView, setSubView] = useState<'daily' | 'calendar'>('daily');
   const [filterOpen, setFilterOpen] = useState(false);
@@ -73,7 +78,10 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
     return viewGd(D, q)
       .filter((t) => {
         if (t.trang_thai !== 'ok' || !t.ngay.startsWith(month)) return false;
-        if (t.chuyen_id) {
+        if (
+          t.chuyen_id &&
+          ['chuyen_di', 'chuyen_den', 'chuyen_hoan'].includes(t.loai)
+        ) {
           const c = D.cn.find((x) => x.id === t.chuyen_id);
           if (c && c.trang_thai === 'da_huy') return false;
         }
@@ -181,16 +189,43 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
     let transferOutStr = '';
     let transferInStr = '';
 
+    const partnerForTc =
+      cn && (cn.id.startsWith('tc_') || cn.ly_do.startsWith('thu_chi|'))
+        ? cn.tu_nguoi_id === t.nguoi_id
+          ? cn.den_nguoi_id
+          : cn.tu_nguoi_id
+        : '';
+
     if (t.loai === 'chi') {
       title = catLabel(D, t.danh_muc_id);
       dotColor = catColor(D, t.danh_muc_id);
-      subtitleParts = [accLabel, userTag, t.ghi_chu, t._p ? 'chờ gửi' : ''];
+      subtitleParts = [
+        accLabel,
+        userTag,
+        partnerForTc ? `Chi cho ${uname(D, partnerForTc)}` : '',
+        partnerForTc &&
+        (cn?.trang_thai === 'cho_xac_nhan' || cn?.trang_thai === 'cho_doi_chieu')
+          ? 'chờ đối chiếu'
+          : '',
+        t.ghi_chu,
+        t._p ? 'chờ gửi' : '',
+      ];
       amountStr = '−' + amountStr;
       amountClass = 'text-[#E53935] dark:text-[#FF6B6B]';
     } else if (t.loai === 'thu') {
       title = catLabel(D, t.danh_muc_id);
       dotColor = catColor(D, t.danh_muc_id);
-      subtitleParts = [accLabel, userTag, t.ghi_chu, t._p ? 'chờ gửi' : ''];
+      subtitleParts = [
+        accLabel,
+        userTag,
+        partnerForTc ? `Thu từ ${uname(D, partnerForTc)}` : '',
+        partnerForTc &&
+        (cn?.trang_thai === 'cho_xac_nhan' || cn?.trang_thai === 'cho_doi_chieu')
+          ? 'chờ đối chiếu'
+          : '',
+        t.ghi_chu,
+        t._p ? 'chờ gửi' : '',
+      ];
       amountStr = '+' + amountStr;
       amountClass = 'text-[#2563EB] dark:text-[#60A5FA]';
     } else if (t.loai === 'chuyen') {
@@ -214,14 +249,27 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
       subtitleParts = [
         accLabel,
         userTag,
-        cn?.trang_thai === 'cho_xac_nhan' ? 'chờ xác nhận' : '',
+        cn?.trang_thai === 'cho_xac_nhan'
+          ? 'chờ xác nhận'
+          : cn?.trang_thai === 'cho_doi_chieu'
+          ? 'chờ đối chiếu'
+          : '',
         t.ghi_chu,
       ];
       amountStr = '−' + amountStr;
       amountClass = 'text-[#E53935] dark:text-[#FF6B6B]';
     } else if (t.loai === 'chuyen_den') {
       title = `Nhận từ ${cn ? uname(D, cn.tu_nguoi_id) : '?'}`;
-      subtitleParts = [accLabel, userTag, t.ghi_chu];
+      subtitleParts = [
+        accLabel,
+        userTag,
+        cn?.trang_thai === 'cho_xac_nhan'
+          ? 'chờ xác nhận'
+          : cn?.trang_thai === 'cho_doi_chieu'
+          ? 'chờ đối chiếu'
+          : '',
+        t.ghi_chu,
+      ];
       amountStr = '+' + amountStr;
       amountClass = 'text-[#2563EB] dark:text-[#60A5FA]';
     } else if (t.loai === 'chuyen_hoan') {
@@ -543,6 +591,23 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
 
         {/* Daily List */}
         <div className="max-w-3xl mx-auto p-2 sm:p-3 space-y-2">
+          {pendingCnCount > 0 && onGoAccounts && (
+            <button
+              type="button"
+              onClick={onGoAccounts}
+              className="w-full px-3.5 py-2.5 rounded-2xl bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 flex items-center justify-between gap-2 text-left cursor-pointer hover:bg-teal-100/70 dark:hover:bg-teal-950/60 transition-colors"
+            >
+              <span className="flex items-center gap-2 text-[13px] font-semibold text-teal-800 dark:text-teal-200">
+                <Bell className="w-4 h-4 shrink-0" />
+                <span>
+                  Có {pendingCnCount} thông báo chuyển khoản / thu-chi cần xác nhận & chốt khớp
+                </span>
+              </span>
+              <span className="text-[13px] font-bold text-teal-700 dark:text-teal-300 shrink-0">
+                Xem →
+              </span>
+            </button>
+          )}
           {!dayListToShow.length ? (
             <div className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 p-8 text-center">
               <p className="text-[15px] text-slate-500 dark:text-slate-400">
