@@ -447,6 +447,8 @@ function AppInner() {
       cs?: string;
       cnId?: string;
       doi_tac_id?: string;
+      skipNotify?: boolean;
+      matchCnId?: string;
     }
   ) => {
     if (!D) return;
@@ -463,6 +465,21 @@ function AppInner() {
     }
     setTxModalOpen(false);
 
+    if (mode === 'chuyen' && p.matchCnId) {
+      const accId = p.acc.startsWith('from_u:') ? p.to : p.acc;
+      await flush();
+      const res = await runOnline('cn.confirm', {
+        id: p.matchCnId,
+        den_tai_khoan_id: accId,
+      });
+      if (res) {
+        showToast('Đã khớp với khoản của thành viên kia.', 'ok');
+        reloadBoot(true);
+        loadBcNet();
+      }
+      return;
+    }
+
     if (mode === 'chuyen' && p.acc.startsWith('from_u:')) {
       const uid = p.acc.slice(7);
       await flush();
@@ -473,10 +490,13 @@ function AppInner() {
         den_tai_khoan_id: p.to,
         so_tien: p.amt,
         ghi_chu: p.note,
+        ...(p.skipNotify ? { skip_notify: true } : {}),
       });
       if (res) {
         showToast(
-          `Đã ghi nhận ${fmt(p.amt)}k từ ${uname(D, uid)}.`,
+          p.skipNotify
+            ? `Đã ghi nhận ${fmt(p.amt)}k từ ${uname(D, uid)} (đã khớp).`
+            : `Đã ghi nhận ${fmt(p.amt)}k từ ${uname(D, uid)}.`,
           'ok'
         );
         loadBcNet();
@@ -494,12 +514,16 @@ function AppInner() {
         den_nguoi_id: uid,
         so_tien: p.amt,
         ghi_chu: p.note,
+        ...(p.skipNotify ? { skip_notify: true } : {}),
       });
       if (res) {
         showToast(
-          `Đã chuyển ${fmt(p.amt)}k, chờ ${uname(D, uid)} nhận.`,
+          p.skipNotify
+            ? `Đã ghi chuyển ${fmt(p.amt)}k cho ${uname(D, uid)} (đã khớp).`
+            : `Đã chuyển ${fmt(p.amt)}k, chờ ${uname(D, uid)} nhận.`,
           'ok'
         );
+        loadBcNet();
       }
       return;
     }
@@ -519,7 +543,10 @@ function AppInner() {
     } else {
       rec.danh_muc_id = p.dm;
       if (p.cs) rec.doi_soat_id = p.cs;
-      if (p.doi_tac_id) rec.doi_tac_id = p.doi_tac_id;
+      if (p.doi_tac_id) {
+        rec.doi_tac_id = p.doi_tac_id;
+        if (p.skipNotify) rec.skip_notify = true;
+      }
     }
 
     enqueue('tx.add', rec);
@@ -703,7 +730,7 @@ function AppInner() {
   ];
 
   return (
-    <div className="h-dvh flex flex-col lg:flex-row bg-[#F7F8FA] dark:bg-[#0F1419] text-slate-900 dark:text-slate-100 overflow-hidden pt-safe">
+    <div className="h-dvh w-full max-w-full flex flex-col lg:flex-row bg-[#F7F8FA] dark:bg-[#0F1419] text-slate-900 dark:text-slate-100 overflow-hidden pt-safe">
       {/* Desktop Sidebar Navigation */}
       <aside className="hidden lg:flex lg:w-64 lg:flex-col bg-white dark:bg-[#182026] border-r border-slate-200 dark:border-slate-800 shrink-0">
         <div className="px-5 py-5 border-b border-slate-100 dark:border-slate-800 flex items-center gap-3">
@@ -980,6 +1007,7 @@ function AppInner() {
       {/* Add / Edit Transaction Sheet */}
       <TransactionModal
         D={D}
+        q={q}
         isOpen={txModalOpen}
         editingTx={editingTx}
         preset={txPreset}

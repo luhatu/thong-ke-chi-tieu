@@ -614,7 +614,7 @@ function actTxAdd_(me, p, vt) {
       den_nguoi_id: o.loai === 'thu' ? me.id : partner.id,
       den_tai_khoan_id: o.loai === 'thu' ? o.tai_khoan_id : '',
       so_tien_kvnd: o.so_tien_kvnd,
-      trang_thai: 'cho_xac_nhan',
+      trang_thai: p.skip_notify ? 'da_xac_nhan' : 'cho_xac_nhan',
       ly_do: 'thu_chi|by:' + me.id + '|to:' + partner.id + '|loai:' + o.loai + '|tx:' + o.id + '|dm:' + o.danh_muc_id,
       ghi_chu: o.ghi_chu,
       cap_nhat_luc: o.tao_luc
@@ -704,10 +704,19 @@ function actCnAdd_(me, p, vt) {
   if (acc.tien_te !== 'VND') throw loiHopLe_('Chuyển cho người kia chỉ dùng tài khoản VND.');
   var n = r1_(so_(p.so_tien, ''));
   if (!(n > 0)) throw loiHopLe_('Số tiền phải lớn hơn 0.');
+  var cns = dong_('ChuyenNoiBo');
+  for (var i = 0; i < cns.length; i++) {
+    var ex = cns[i];
+    if (ex.trang_thai === 'cho_xac_nhan' && ex.tu_nguoi_id === me.id && ex.den_nguoi_id === den.id &&
+        !ex.tu_tai_khoan_id && ex.den_tai_khoan_id && ex.ngay === ngay && bang_(ex.so_tien_kvnd || 0, n)) {
+      actCnConfirm_(me, { id: ex.id, tai_khoan_id: acc.id }, vt);
+      return;
+    }
+  }
   var now = bayGio_();
   var cn = themDong_('ChuyenNoiBo', {
     id: p.id, ngay: ngay, tu_nguoi_id: me.id, tu_tai_khoan_id: acc.id, den_nguoi_id: den.id, den_tai_khoan_id: '',
-    so_tien_kvnd: n, trang_thai: 'cho_xac_nhan', ly_do: '', ghi_chu: chuoi_(p.ghi_chu, 200), cap_nhat_luc: now
+    so_tien_kvnd: n, trang_thai: p.skip_notify ? 'da_xac_nhan' : 'cho_xac_nhan', ly_do: '', ghi_chu: chuoi_(p.ghi_chu, 200), cap_nhat_luc: now
   });
   datVaTrang_(vt, 'ChuyenNoiBo', cn);
   var row = themDong_('SoGiaoDich', hangChuyen_(me, {
@@ -788,11 +797,20 @@ function actCnReceive_(me, p, vt) {
   if (acc.tien_te !== 'VND') throw loiHopLe_('Nhận từ người kia chỉ dùng tài khoản VND.');
   var n = r1_(so_(p.so_tien, ''));
   if (!(n > 0)) throw loiHopLe_('Số tiền phải lớn hơn 0.');
+  var cns = dong_('ChuyenNoiBo');
+  for (var i = 0; i < cns.length; i++) {
+    var ex = cns[i];
+    if (ex.trang_thai === 'cho_xac_nhan' && ex.tu_nguoi_id === tu.id && ex.den_nguoi_id === me.id &&
+        ex.tu_tai_khoan_id && !ex.den_tai_khoan_id && ex.ngay === ngay && bang_(ex.so_tien_kvnd || 0, n)) {
+      actCnConfirm_(me, { id: ex.id, den_tai_khoan_id: acc.id }, vt);
+      return;
+    }
+  }
   var now = bayGio_();
   var ghiChu = chuoi_(p.ghi_chu, 200);
   var cn = themDong_('ChuyenNoiBo', {
     id: p.id, ngay: ngay, tu_nguoi_id: tu.id, tu_tai_khoan_id: '', den_nguoi_id: me.id, den_tai_khoan_id: acc.id,
-    so_tien_kvnd: n, trang_thai: 'cho_xac_nhan', ly_do: '', ghi_chu: ghiChu, cap_nhat_luc: now
+    so_tien_kvnd: n, trang_thai: p.skip_notify ? 'da_xac_nhan' : 'cho_xac_nhan', ly_do: '', ghi_chu: ghiChu, cap_nhat_luc: now
   });
   datVaTrang_(vt, 'ChuyenNoiBo', cn);
   var row = themDong_('SoGiaoDich', hangChuyen_(me, {

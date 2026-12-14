@@ -4,6 +4,7 @@ import {
   ArrowDownLeft,
   Calendar,
   Check,
+  ChevronLeft,
   ChevronRight,
   Plus,
   Trash2,
@@ -25,6 +26,7 @@ import {
   nid,
   numRaw,
   r1,
+  shiftMonth,
   signed,
   today,
 } from '../lib/format';
@@ -106,6 +108,10 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
   const [editingCpId, setEditingCpId] = useState<string | null>(null);
   const [editCpDate, setEditCpDate] = useState('');
   const [editCpVal, setEditCpVal] = useState('');
+  const [activeDatePicker, setActiveDatePicker] = useState<
+    'draft' | 'newCp' | null
+  >(null);
+  const [calMonth, setCalMonth] = useState(() => today().slice(0, 7));
 
   // Receiving account selection for incoming transfers
   const [receiveAccMap, setReceiveAccMap] = useState<Record<string, string>>({});
@@ -327,6 +333,144 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
     setNewCpDate(today());
   };
 
+  const todayStr = today();
+  const yestStr = useMemo(
+    () => new Date(Date.parse(todayStr) - 864e5).toISOString().slice(0, 10),
+    [todayStr]
+  );
+
+  const renderInlineCalendar = (
+    curDate: string,
+    onPick: (ymd: string) => void
+  ) => {
+    const [calY, calM] = calMonth.split('-').map(Number);
+    const calFirstUtc = new Date(Date.UTC(calY, calM - 1, 1));
+    const calDaysInMonth = new Date(Date.UTC(calY, calM, 0)).getUTCDate();
+    const calStartOffset = (calFirstUtc.getUTCDay() + 6) % 7;
+    const calCells: (number | null)[] = [];
+    for (let i = 0; i < calStartOffset; i++) calCells.push(null);
+    for (let d = 1; d <= calDaysInMonth; d++) calCells.push(d);
+
+    return (
+      <div className="mt-2 p-2.5 rounded-2xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <div className="flex items-center gap-0.5">
+            <button
+              type="button"
+              onClick={() => setCalMonth(shiftMonth(calMonth, -1))}
+              aria-label="Tháng trước"
+              className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <span className="text-[13.5px] font-bold text-slate-900 dark:text-white tabular-nums min-w-[82px] text-center">
+              T{calM}/{calY}
+            </span>
+            <button
+              type="button"
+              disabled={calMonth >= todayStr.slice(0, 7)}
+              onClick={() => setCalMonth(shiftMonth(calMonth, 1))}
+              aria-label="Tháng sau"
+              className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                onPick(yestStr);
+                setCalMonth(yestStr.slice(0, 7));
+                setActiveDatePicker(null);
+              }}
+              className={`h-7 px-2 rounded-lg text-[12.5px] font-semibold border cursor-pointer ${
+                curDate === yestStr
+                  ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900'
+                  : 'bg-white dark:bg-[#182026] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+              }`}
+            >
+              Hôm qua
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onPick(todayStr);
+                setCalMonth(todayStr.slice(0, 7));
+                setActiveDatePicker(null);
+              }}
+              className={`h-7 px-2 rounded-lg text-[12.5px] font-semibold border cursor-pointer ${
+                curDate === todayStr
+                  ? 'bg-[#EF5350] text-white border-[#EF5350]'
+                  : 'bg-white dark:bg-[#182026] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+              }`}
+            >
+              Hôm nay
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-7 text-center text-[12px] font-semibold text-slate-400">
+          {['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((w) => (
+            <div key={w} className="py-0.5">
+              {w}
+            </div>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-7 gap-1">
+          {calCells.map((dayNum, idx) => {
+            if (!dayNum) return <div key={idx} className="h-8" />;
+            const ymd = `${calMonth}-${String(dayNum).padStart(2, '0')}`;
+            const isFuture = ymd > todayStr;
+            const isSelected = ymd === curDate;
+            const isTodayCell = ymd === todayStr;
+            return (
+              <button
+                key={ymd}
+                type="button"
+                disabled={isFuture}
+                onClick={() => {
+                  onPick(ymd);
+                  setActiveDatePicker(null);
+                }}
+                className={`h-8 rounded-lg text-[13px] font-medium tabular-nums transition-colors cursor-pointer ${
+                  isSelected
+                    ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 font-bold'
+                    : isTodayCell
+                    ? 'bg-white dark:bg-[#182026] text-[#EF5350] border border-[#EF5350] font-bold'
+                    : 'bg-white dark:bg-[#182026] text-slate-800 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-800'
+                } ${isFuture ? 'opacity-25 cursor-not-allowed' : ''}`}
+              >
+                {dayNum}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="pt-1.5 border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2">
+          <span className="text-[12.5px] text-slate-500 shrink-0">
+            Hoặc nhập ngày:
+          </span>
+          <input
+            type="date"
+            max={todayStr}
+            value={curDate}
+            onChange={(e) => {
+              const v = e.target.value;
+              if (v && v <= todayStr) {
+                onPick(v);
+                setCalMonth(v.slice(0, 7));
+                setActiveDatePicker(null);
+              }
+            }}
+            className="h-8 px-2 rounded-lg bg-white dark:bg-[#182026] border border-slate-200 dark:border-slate-700 text-[13px] text-slate-800 dark:text-slate-100 min-w-0"
+          />
+        </div>
+      </div>
+    );
+  };
+
   const renderDetailPanel = () => {
     if (!activeAcc) {
       return (
@@ -338,22 +482,23 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
 
     const live = ledger.liveBalanceByAcc[activeAcc.id];
     const accColorHex = accColor(D, activeAcc);
+    const activeDraftDate = draftDates[activeAcc.id] || todayStr;
 
     return (
       <div className="space-y-2.5">
         {/* Selected Account Header */}
         <div className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 p-3">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2">
+          <div className="flex items-start justify-between gap-2.5">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 min-w-0">
                 <span
                   className="w-2.5 h-2.5 rounded-full shrink-0"
                   style={{ backgroundColor: accColorHex }}
                 />
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                <h3 className="text-base font-bold text-slate-900 dark:text-white truncate">
                   {accFullName(D, activeAcc)}
                 </h3>
-                <span className="text-[13px] text-slate-400">
+                <span className="text-[13px] text-slate-400 shrink-0">
                   {activeAcc.tien_te}
                 </span>
               </div>
@@ -362,7 +507,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                 <strong className="font-num text-slate-900 dark:text-white">
                   {live?.co
                     ? `${fmt(live.nat)}${activeAcc.tien_te === 'USD' ? '$' : 'k'}`
-                    : 'Chưa chốt số dư đầu'}
+                    : 'Chưa chốt đầu'}
                 </strong>
               </p>
             </div>
@@ -370,8 +515,9 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
               type="button"
               onClick={() => {
                 setAddingCp((v) => !v);
-                setNewCpDate(today());
+                setNewCpDate(todayStr);
                 setNewCpVal('');
+                setActiveDatePicker(null);
               }}
               className="h-9 px-3 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[13px] font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer"
             >
@@ -390,23 +536,22 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                       dispNat(activeAcc, activeProp!.mv)
                     )}) sau lần chốt cuối`}
               </div>
-              <div className="flex items-center gap-2">
-                <label className="relative h-9 px-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex items-center text-[13px] font-medium text-slate-700 dark:text-slate-200 shrink-0 cursor-pointer">
-                  <Calendar className="w-3.5 h-3.5 mr-1 text-slate-400" />
-                  <span>{dateShort(draftDates[activeAcc.id] || today())}</span>
-                  <input
-                    type="date"
-                    max={today()}
-                    value={draftDates[activeAcc.id] || today()}
-                    onChange={(e) =>
-                      setDraftDates((prev) => ({
-                        ...prev,
-                        [activeAcc.id]: e.target.value,
-                      }))
-                    }
-                    className="absolute inset-0 opacity-0 cursor-pointer"
-                  />
-                </label>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCalMonth(activeDraftDate.slice(0, 7));
+                    setActiveDatePicker((p) => (p === 'draft' ? null : 'draft'));
+                  }}
+                  className={`h-9 px-2.5 rounded-xl border flex items-center gap-1 text-[13px] font-semibold shrink-0 whitespace-nowrap cursor-pointer transition-colors ${
+                    activeDatePicker === 'draft'
+                      ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
+                      : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                  }`}
+                >
+                  <Calendar className="w-3.5 h-3.5 opacity-75 shrink-0" />
+                  <span>{dateShort(activeDraftDate)}</span>
+                </button>
                 <input
                   type="text"
                   inputMode="decimal"
@@ -419,86 +564,103 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                   }
                   placeholder={
                     activeProp
-                      ? `Theo sổ: ${dispNat(activeAcc, activeProp.nat)}`
+                      ? `Sổ: ${dispNat(activeAcc, activeProp.nat)}`
                       : activeAcc.phia === 'no'
                       ? 'Số nợ dương'
                       : 'Số dư thực tế'
                   }
-                  className="font-num flex-1 h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm text-right text-slate-900 dark:text-white focus:outline-none focus:border-[#EF5350]"
+                  className="font-num flex-1 min-w-0 w-full h-9 px-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm text-right text-slate-900 dark:text-white focus:outline-none focus:border-[#EF5350]"
                 />
                 <button
                   type="button"
-                  onClick={() =>
-                    submitQuickDraft(activeAcc, activeProp?.nat)
-                  }
-                  className="h-9 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-[13px] font-semibold flex items-center gap-1 shrink-0 cursor-pointer"
+                  onClick={() => {
+                    setActiveDatePicker(null);
+                    submitQuickDraft(activeAcc, activeProp?.nat);
+                  }}
+                  className="h-9 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-[13px] font-semibold flex items-center gap-1 shrink-0 cursor-pointer"
                 >
                   <Check className="w-3.5 h-3.5" />
                   Chốt
                 </button>
               </div>
+              {activeDatePicker === 'draft' &&
+                renderInlineCalendar(activeDraftDate, (ymd) =>
+                  setDraftDates((prev) => ({
+                    ...prev,
+                    [activeAcc.id]: ymd,
+                  }))
+                )}
             </div>
           )}
 
           {/* Add New Checkpoint Form */}
           {addingCp && (
             <form
-              onSubmit={submitNewCheckpoint}
-              className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center gap-2"
+              onSubmit={(e) => {
+                setActiveDatePicker(null);
+                submitNewCheckpoint(e);
+              }}
+              className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800"
             >
-              <label className="relative h-9 px-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex items-center text-[13px] font-medium text-slate-700 dark:text-slate-200 shrink-0 cursor-pointer">
-                <Calendar className="w-3.5 h-3.5 mr-1 text-slate-400" />
-                <span>{dateShort(newCpDate)}</span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCalMonth(newCpDate.slice(0, 7));
+                    setActiveDatePicker((p) => (p === 'newCp' ? null : 'newCp'));
+                  }}
+                  className={`h-9 px-2.5 rounded-xl border flex items-center gap-1 text-[13px] font-semibold shrink-0 whitespace-nowrap cursor-pointer transition-colors ${
+                    activeDatePicker === 'newCp'
+                      ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
+                      : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                  }`}
+                >
+                  <Calendar className="w-3.5 h-3.5 opacity-75 shrink-0" />
+                  <span>{dateShort(newCpDate)}</span>
+                </button>
                 <input
-                  type="date"
-                  max={today()}
-                  value={newCpDate}
-                  onChange={(e) =>
-                    e.target.value && setNewCpDate(e.target.value)
+                  type="text"
+                  inputMode="decimal"
+                  autoFocus
+                  value={newCpVal}
+                  onChange={(e) => setNewCpVal(e.target.value)}
+                  placeholder={
+                    activeAcc.phia === 'no'
+                      ? 'Số nợ dương...'
+                      : 'Số dư thực tế...'
                   }
-                  className="absolute inset-0 opacity-0 cursor-pointer"
+                  className="font-num flex-1 min-w-0 w-full h-9 px-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm text-right text-slate-900 dark:text-white focus:outline-none focus:border-[#EF5350]"
                 />
-              </label>
-              <input
-                type="text"
-                inputMode="decimal"
-                autoFocus
-                value={newCpVal}
-                onChange={(e) => setNewCpVal(e.target.value)}
-                placeholder={
-                  activeAcc.phia === 'no'
-                    ? 'Nhập số nợ dương...'
-                    : 'Nhập số dư thực tế...'
-                }
-                className="font-num flex-1 h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm text-right text-slate-900 dark:text-white focus:outline-none focus:border-[#EF5350]"
-              />
-              <button
-                type="submit"
-                className="h-9 px-3 rounded-xl bg-[#EF5350] text-white text-[13px] font-semibold cursor-pointer"
-              >
-                Lưu
-              </button>
-              <button
-                type="button"
-                onClick={() => setAddingCp(false)}
-                aria-label="Hủy"
-                className="w-9 h-9 rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-500 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+                <button
+                  type="submit"
+                  className="h-9 px-3 rounded-xl bg-[#EF5350] text-white text-[13px] font-semibold shrink-0 cursor-pointer"
+                >
+                  Lưu
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddingCp(false);
+                    setActiveDatePicker(null);
+                  }}
+                  aria-label="Hủy"
+                  className="w-9 h-9 rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-500 shrink-0 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              {activeDatePicker === 'newCp' &&
+                renderInlineCalendar(newCpDate, (ymd) => setNewCpDate(ymd))}
             </form>
           )}
         </div>
 
         {/* Checkpoints History */}
         <div className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
-          <div className="px-3.5 py-2 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-            <h4 className="text-[13px] font-bold text-slate-700 dark:text-slate-200">
-              Các điểm chốt số dư ({activeAccCps.length})
+          <div className="px-3.5 py-2 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+            <h4 className="text-[13px] font-bold text-slate-700 dark:text-slate-200 truncate">
+              Điểm chốt số dư ({activeAccCps.length})
             </h4>
-            <span className="text-[13px] text-slate-400">
-              Chạm để sửa · Không khóa sổ
-            </span>
           </div>
 
           {!activeAccCps.length ? (
@@ -520,20 +682,20 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                     }`}
                   >
                     {isEd ? (
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <input
                           type="date"
                           max={today()}
                           value={editCpDate}
                           onChange={(e) => setEditCpDate(e.target.value)}
-                          className="h-8 px-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[13px]"
+                          className="h-8 px-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[13px] shrink-0"
                         />
                         <input
                           type="text"
                           inputMode="decimal"
                           value={editCpVal}
                           onChange={(e) => setEditCpVal(e.target.value)}
-                          className="font-num flex-1 h-8 px-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm text-right"
+                          className="font-num flex-1 min-w-[90px] w-full h-8 px-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm text-right"
                         />
                         <button
                           type="button"
@@ -549,14 +711,14 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                             }
                             setEditingCpId(null);
                           }}
-                          className="h-8 px-2.5 rounded-lg bg-teal-700 text-white text-[13px] font-semibold cursor-pointer"
+                          className="h-8 px-2.5 rounded-lg bg-teal-700 text-white text-[13px] font-semibold shrink-0 cursor-pointer"
                         >
                           Lưu
                         </button>
                         <button
                           type="button"
                           onClick={() => setEditingCpId(null)}
-                          className="h-8 px-2 rounded-lg text-[13px] text-slate-500 cursor-pointer"
+                          className="h-8 px-2 rounded-lg text-[13px] text-slate-500 shrink-0 cursor-pointer"
                         >
                           Hủy
                         </button>
@@ -656,10 +818,10 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
             <>
               <div className="px-3 sm:px-3.5 py-1.5 bg-slate-50/80 dark:bg-slate-900/50 border-b border-slate-100 dark:border-slate-800 flex items-center gap-2 text-[13px] font-semibold text-slate-500 dark:text-slate-400">
                 <span className="flex-1 min-w-0">Giao dịch</span>
-                <span className="w-[86px] sm:w-28 text-right shrink-0">
+                <span className="w-[78px] sm:w-28 text-right shrink-0">
                   Phát sinh
                 </span>
-                <span className="w-[86px] sm:w-28 text-right shrink-0">
+                <span className="w-[78px] sm:w-28 text-right shrink-0">
                   Số dư sau
                 </span>
               </div>
@@ -739,7 +901,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                         </div>
                       </div>
                       <span
-                        className={`font-num text-[13px] sm:text-[14px] font-bold w-[86px] sm:w-28 text-right shrink-0 ${
+                        className={`font-num text-[13px] sm:text-[14px] font-bold w-[78px] sm:w-28 text-right shrink-0 ${
                           isNeg
                             ? 'text-[#E53935] dark:text-[#FF6B6B]'
                             : isPos
@@ -752,7 +914,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                         {unitStr}
                       </span>
                       <span
-                        className={`font-num text-[13px] sm:text-[14px] font-semibold w-[86px] sm:w-28 text-right shrink-0 ${
+                        className={`font-num text-[13px] sm:text-[14px] font-semibold w-[78px] sm:w-28 text-right shrink-0 ${
                           afterBal === undefined
                             ? 'text-slate-400'
                             : afterBal < 0
@@ -840,7 +1002,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
       </div>
 
       {/* Scrollable Body */}
-      <div className="flex-1 overflow-y-auto p-2.5 sm:p-4 pb-24 lg:pb-8">
+      <div className="flex-1 overflow-y-auto overflow-x-hidden p-2.5 sm:p-4 pb-24 lg:pb-8">
         <div className="max-w-5xl mx-auto space-y-2.5">
           {/* Family Transfer & Thu/Chi Reconciliation Notifications */}
           {pendingAlerts.length > 0 && (
@@ -891,7 +1053,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                                 [cn.id]: e.target.value,
                               }))
                             }
-                            className="h-9 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[13px] font-medium"
+                            className="h-9 w-full sm:w-auto max-w-full min-w-0 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[13px] font-medium"
                           >
                             {vndOpenAccs.map((a) => (
                               <option key={a.id} value={a.id}>
@@ -964,7 +1126,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                                 [cn.id]: e.target.value,
                               }))
                             }
-                            className="h-9 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[13px] font-medium"
+                            className="h-9 w-full sm:w-auto max-w-full min-w-0 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[13px] font-medium"
                           >
                             {vndOpenAccs.map((a) => (
                               <option key={a.id} value={a.id}>
@@ -1223,8 +1385,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
               <div className="flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 shrink-0" />
                 <span>
-                  {totalAttention} mục cần kiểm tra / chốt số dư (chạm từng tài
-                  khoản bên dưới để xử lý)
+                  {totalAttention} mục cần kiểm tra / chốt số dư
                 </span>
               </div>
               {netSummary.unclosed > 0 && (
@@ -1282,6 +1443,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                               setSelectedAccId(a.id);
                               setAddingCp(false);
                               setEditingCpId(null);
+                              setActiveDatePicker(null);
                               setMobileDetailOpen(true);
                             }}
                             className={`w-full px-3.5 py-2 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
@@ -1377,7 +1539,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="flex-1 overflow-y-auto p-3 pb-safe">
+            <div className="flex-1 overflow-y-auto overflow-x-hidden p-3 pb-safe">
               {renderDetailPanel()}
             </div>
           </div>

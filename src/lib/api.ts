@@ -380,7 +380,7 @@ export function demoExecute(
           den_nguoi_id: p.loai === 'thu' ? next.me.id : p.doi_tac_id,
           den_tai_khoan_id: p.loai === 'thu' ? p.tai_khoan_id : '',
           so_tien_kvnd: kvnd,
-          trang_thai: 'cho_xac_nhan',
+          trang_thai: p.skip_notify ? 'da_xac_nhan' : 'cho_xac_nhan',
           ly_do: `thu_chi|by:${next.me.id}|to:${p.doi_tac_id}|loai:${p.loai}|tx:${txId}|dm:${p.danh_muc_id || ''}`,
           ghi_chu: p.ghi_chu || '',
           cap_nhat_luc: new Date().toISOString(),
@@ -532,6 +532,22 @@ export function demoExecute(
     pt.cs_xoa = [p.id];
   } else if (action === 'cn.add') {
     const n = r1(Number(p.so_tien));
+    const match = next.cn.find(
+      (ex) =>
+        ex.trang_thai === 'cho_xac_nhan' &&
+        ex.tu_nguoi_id === next.me.id &&
+        ex.den_nguoi_id === p.den_nguoi_id &&
+        !ex.tu_tai_khoan_id &&
+        !!ex.den_tai_khoan_id &&
+        ex.ngay === p.ngay &&
+        Math.abs((ex.so_tien_kvnd || 0) - n) < 0.0051
+    );
+    if (match) {
+      return demoExecute(D, 'cn.confirm', {
+        id: match.id,
+        tai_khoan_id: p.tu_tai_khoan_id,
+      });
+    }
     const cnRow = {
       id: p.id,
       ngay: p.ngay,
@@ -540,7 +556,9 @@ export function demoExecute(
       den_nguoi_id: p.den_nguoi_id,
       den_tai_khoan_id: '',
       so_tien_kvnd: n,
-      trang_thai: 'cho_xac_nhan' as const,
+      trang_thai: (p.skip_notify ? 'da_xac_nhan' : 'cho_xac_nhan') as
+        | 'da_xac_nhan'
+        | 'cho_xac_nhan',
       ly_do: '',
       ghi_chu: p.ghi_chu || '',
       cap_nhat_luc: new Date().toISOString(),
@@ -604,6 +622,22 @@ export function demoExecute(
   } else if (action === 'cn.receive') {
     const n = r1(Number(p.so_tien));
     const ngay = p.ngay || today();
+    const match = next.cn.find(
+      (ex) =>
+        ex.trang_thai === 'cho_xac_nhan' &&
+        ex.tu_nguoi_id === p.tu_nguoi_id &&
+        ex.den_nguoi_id === next.me.id &&
+        !!ex.tu_tai_khoan_id &&
+        !ex.den_tai_khoan_id &&
+        ex.ngay === ngay &&
+        Math.abs((ex.so_tien_kvnd || 0) - n) < 0.0051
+    );
+    if (match) {
+      return demoExecute(D, 'cn.confirm', {
+        id: match.id,
+        den_tai_khoan_id: p.den_tai_khoan_id,
+      });
+    }
     const cnRow = {
       id: p.id,
       ngay,
@@ -612,7 +646,9 @@ export function demoExecute(
       den_nguoi_id: next.me.id,
       den_tai_khoan_id: p.den_tai_khoan_id,
       so_tien_kvnd: n,
-      trang_thai: 'cho_xac_nhan' as const,
+      trang_thai: (p.skip_notify ? 'da_xac_nhan' : 'cho_xac_nhan') as
+        | 'da_xac_nhan'
+        | 'cho_xac_nhan',
       ly_do: '',
       ghi_chu: p.ghi_chu || '',
       cap_nhat_luc: new Date().toISOString(),

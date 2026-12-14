@@ -453,7 +453,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
               <select
                 value={fltAcc}
                 onChange={(e) => setFltAcc(e.target.value)}
-                className="h-9 px-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[13px] text-slate-700 dark:text-slate-200"
+                className="h-9 min-w-0 w-full px-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[13px] text-slate-700 dark:text-slate-200"
               >
                 <option value="">Mọi tài khoản</option>
                 {allAccs.map((a) => (
@@ -465,7 +465,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
               <select
                 value={fltDm}
                 onChange={(e) => setFltDm(e.target.value)}
-                className="h-9 px-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[13px] text-slate-700 dark:text-slate-200"
+                className="h-9 min-w-0 w-full px-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[13px] text-slate-700 dark:text-slate-200"
               >
                 <option value="">Mọi nhóm</option>
                 {topCatsAll.map((d) => (
@@ -477,7 +477,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
               <select
                 value={fltLoai}
                 onChange={(e) => setFltLoai(e.target.value)}
-                className="h-9 px-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[13px] text-slate-700 dark:text-slate-200"
+                className="h-9 min-w-0 w-full px-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[13px] text-slate-700 dark:text-slate-200"
               >
                 <option value="">Mọi loại</option>
                 <option value="chi">Chi tiêu</option>
@@ -520,7 +520,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
       </div>
 
       {/* Scrollable Body */}
-      <div className="flex-1 overflow-y-auto pb-24 lg:pb-8">
+      <div className="flex-1 overflow-y-auto overflow-x-hidden pb-24 lg:pb-8">
         {/* Calendar View */}
         {subView === 'calendar' && (
           <div className="bg-white dark:bg-[#182026] border-b border-slate-200 dark:border-slate-800 p-3">
@@ -542,7 +542,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                     onClick={() =>
                       setSelectedCalDay(selected ? null : c.ymd!)
                     }
-                    className={`h-16 p-1 rounded-xl flex flex-col items-center justify-start border text-center transition-colors cursor-pointer ${
+                    className={`h-16 min-w-0 overflow-hidden p-1 rounded-xl flex flex-col items-center justify-start border text-center transition-colors cursor-pointer ${
                       selected
                         ? 'border-[#EF5350] bg-rose-50/70 dark:bg-rose-950/30'
                         : 'border-slate-100 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40'

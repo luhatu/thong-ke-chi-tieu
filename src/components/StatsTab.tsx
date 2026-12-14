@@ -285,7 +285,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
           <button
             type="button"
             onClick={() => setKind('chi')}
-            className={`h-9 rounded-lg text-[13px] font-semibold transition-colors cursor-pointer ${
+            className={`h-9 px-1 rounded-lg text-[13px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
               kind === 'chi'
                 ? 'bg-white dark:bg-[#182026] text-[#EF5350] shadow-xs'
                 : 'text-slate-500 dark:text-slate-400'
@@ -296,7 +296,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
           <button
             type="button"
             onClick={() => setKind('thu')}
-            className={`h-9 rounded-lg text-[13px] font-semibold transition-colors cursor-pointer ${
+            className={`h-9 px-1 rounded-lg text-[13px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
               kind === 'thu'
                 ? 'bg-white dark:bg-[#182026] text-[#2563EB] shadow-xs'
                 : 'text-slate-500 dark:text-slate-400'
@@ -307,7 +307,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
           <button
             type="button"
             onClick={() => setKind('taisan')}
-            className={`h-9 rounded-lg text-[13px] font-semibold transition-colors cursor-pointer ${
+            className={`h-9 px-1 rounded-lg text-[13px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
               kind === 'taisan'
                 ? 'bg-white dark:bg-[#182026] text-teal-700 dark:text-teal-300 shadow-xs'
                 : 'text-slate-500 dark:text-slate-400'
@@ -319,7 +319,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
       </div>
 
       {/* Content */}
-      <div className="flex-1 overflow-y-auto p-3 sm:p-5 pb-24 lg:pb-8">
+      <div className="flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-5 pb-24 lg:pb-8">
         {kind === 'taisan' ? (
           <div className="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
             {/* Summary Card */}
@@ -582,9 +582,6 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                 <h2 className="text-[15px] font-bold text-slate-900 dark:text-white">
                   Chi tiết theo nhóm
                 </h2>
-                <span className="text-[13px] text-slate-400">
-                  Chạm nhóm để xem mục con
-                </span>
               </div>
 
               {!groups.length ? (

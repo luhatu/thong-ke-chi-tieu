@@ -485,24 +485,19 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
     return (
       <div className="space-y-2">
         {/* Legend */}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-slate-500 dark:text-slate-400 px-1">
-          {kind === 'tk' ? (
-            <>
-              {ACC_TYPE_META.map((t) => (
-                <span key={t.key} className="inline-flex items-center gap-1.5">
-                  <span
-                    className="w-2.5 h-2.5 rounded-full"
-                    style={{ backgroundColor: t.color }}
-                  />
-                  {t.label}
-                </span>
-              ))}
-              <span>· Chạm nhãn màu để đổi loại, chạm tên để sửa</span>
-            </>
-          ) : (
-            <span>Chạm chấm màu để đổi màu · chạm tên để sửa</span>
-          )}
-        </div>
+        {kind === 'tk' && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-slate-500 dark:text-slate-400 px-1">
+            {ACC_TYPE_META.map((t) => (
+              <span key={t.key} className="inline-flex items-center gap-1.5">
+                <span
+                  className="w-2.5 h-2.5 rounded-full"
+                  style={{ backgroundColor: t.color }}
+                />
+                {t.label}
+              </span>
+            ))}
+          </div>
+        )}
 
         {/* Main Groups */}
         {mains.map((m, mainIdx) => {
@@ -531,7 +526,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden"
             >
               {/* Main Row */}
-              <div className="px-3 py-1.5 bg-slate-50/80 dark:bg-slate-900/50 flex items-center gap-2 border-b border-slate-100 dark:border-slate-800">
+              <div className="px-2.5 sm:px-3 py-1.5 bg-slate-50/80 dark:bg-slate-900/50 flex items-center gap-1.5 border-b border-slate-100 dark:border-slate-800">
                 {kind === 'dm' ? (
                   <button
                     type="button"
@@ -553,6 +548,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
 
                 <input
                   type="text"
+                  size={1}
                   value={editingNames[m.id] ?? m.ten}
                   maxLength={kind === 'tk' ? 40 : 30}
                   onChange={(e) =>
@@ -564,7 +560,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
                   }}
-                  className={`flex-1 min-w-0 text-[15px] font-bold bg-transparent px-1.5 h-8 rounded-lg focus:outline-none focus:bg-white dark:focus:bg-slate-800 ${
+                  className={`flex-1 min-w-0 w-full text-[14.5px] sm:text-[15px] font-bold bg-transparent px-1 h-8 rounded-lg focus:outline-none focus:bg-white dark:focus:bg-slate-800 ${
                     isHiddenMain
                       ? 'line-through opacity-50 text-slate-400'
                       : 'text-slate-900 dark:text-white'
@@ -575,7 +571,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                   <button
                     type="button"
                     onClick={() => handleCycleAccType(m as Account)}
-                    className="h-7 px-2.5 rounded-lg text-[13px] font-bold text-white shrink-0 cursor-pointer"
+                    className="h-7 px-2 rounded-lg text-[12.5px] sm:text-[13px] font-bold text-white shrink-0 cursor-pointer"
                     style={{ backgroundColor: typeMeta.color }}
                   >
                     {typeMeta.label}
@@ -689,10 +685,11 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                   return (
                     <div
                       key={k.id}
-                      className="px-3 py-1 pl-7 flex items-center gap-2"
+                      className="px-2.5 sm:px-3 py-1 pl-5 sm:pl-7 flex items-center gap-1.5"
                     >
                       <input
                         type="text"
+                        size={1}
                         value={editingNames[k.id] ?? k.ten}
                         maxLength={kind === 'tk' ? 40 : 30}
                         onChange={(e) =>
@@ -708,7 +705,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                           if (e.key === 'Enter')
                             (e.target as HTMLInputElement).blur();
                         }}
-                        className={`flex-1 min-w-0 text-[15px] font-medium bg-transparent px-1.5 h-7 rounded-lg focus:outline-none focus:bg-slate-50 dark:focus:bg-slate-800 ${
+                        className={`flex-1 min-w-0 w-full text-[15px] font-medium bg-transparent px-1.5 h-7 rounded-lg focus:outline-none focus:bg-slate-50 dark:focus:bg-slate-800 ${
                           isHidden
                             ? 'line-through opacity-50 text-slate-400'
                             : 'text-slate-800 dark:text-slate-100'
@@ -805,7 +802,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                         setAddingParentId(null);
                       }
                     }}
-                    className="px-3 py-2 pl-8 flex items-center gap-2 bg-slate-50/60 dark:bg-slate-900/30"
+                    className="px-2.5 sm:px-3 py-2 pl-6 sm:pl-8 flex items-center gap-2 bg-slate-50/60 dark:bg-slate-900/30"
                   >
                     <input
                       type="text"
@@ -814,11 +811,11 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                       onChange={(e) => setNewSubName(e.target.value)}
                       placeholder="Tên mục con mới..."
                       maxLength={40}
-                      className="flex-1 h-8 px-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:border-[#EF5350]"
+                      className="flex-1 min-w-0 w-full h-8 px-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:border-[#EF5350]"
                     />
                     <button
                       type="submit"
-                      className="h-8 px-3 rounded-lg bg-[#EF5350] text-white text-[13px] font-semibold cursor-pointer"
+                      className="h-8 px-3 rounded-lg bg-[#EF5350] text-white text-[13px] font-semibold shrink-0 cursor-pointer"
                     >
                       Thêm
                     </button>
@@ -860,16 +857,16 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             onChange={(e) => setNewMainName(e.target.value)}
             placeholder={
               kind === 'tk'
-                ? '+ Thêm nhóm tài khoản chính (vd: Chứng khoán)...'
+                ? '+ Thêm nhóm tài khoản chính...'
                 : `+ Thêm nhóm ${loai === 'chi' ? 'Chi' : 'Thu'} mới...`
             }
             maxLength={40}
-            className="flex-1 h-9 px-3 text-[15px] bg-transparent focus:outline-none text-slate-900 dark:text-white"
+            className="flex-1 min-w-0 w-full h-9 px-3 text-[15px] bg-transparent focus:outline-none text-slate-900 dark:text-white"
           />
           <button
             type="submit"
             disabled={!newMainName.trim()}
-            className="h-9 px-3.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[13px] font-semibold disabled:opacity-40 cursor-pointer"
+            className="h-9 px-3.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[13px] font-semibold shrink-0 disabled:opacity-40 cursor-pointer"
           >
             Thêm
           </button>
@@ -907,7 +904,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                 setSection(k);
                 setAddingParentId(null);
               }}
-              className={`h-9 rounded-lg text-[13px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+              className={`h-9 px-1 rounded-lg text-[12.5px] sm:text-[13px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 section === k
                   ? 'bg-white dark:bg-[#182026] text-slate-900 dark:text-white shadow-xs'
                   : 'text-slate-500 dark:text-slate-400'
@@ -920,7 +917,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
       </div>
 
       {/* Body */}
-      <div className="flex-1 overflow-y-auto p-2.5 sm:p-4 pb-24 lg:pb-8">
+      <div className="flex-1 overflow-y-auto overflow-x-hidden p-2.5 sm:p-4 pb-24 lg:pb-8">
         <div className="max-w-3xl mx-auto">
           {section === 'tk' && renderTreeSection('tk', 'chi')}
           {section === 'chi' && renderTreeSection('dm', 'chi')}
@@ -935,7 +932,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                 </h2>
 
                 <div className="flex items-center gap-2">
-                  <div className="flex-1">
+                  <div className="flex-1 min-w-0">
                     <label className="block text-[13px] text-slate-500 mb-1">
                       Tên hiển thị của tôi
                     </label>
@@ -952,16 +949,16 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                     onClick={() =>
                       myName.trim() && onSaveUserRename(myName.trim())
                     }
-                    className="h-10 px-4 mt-5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[13px] font-semibold cursor-pointer"
+                    className="h-10 px-4 mt-5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[13px] font-semibold shrink-0 cursor-pointer"
                   >
                     Lưu tên
                   </button>
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <div className="flex-1">
+                  <div className="flex-1 min-w-0">
                     <label className="block text-[13px] text-slate-500 mb-1">
-                      Tỷ giá USD (kVND / 1 USD, vd 25.5 = 25,500đ)
+                      Tỷ giá USD (kVND / 1 USD)
                     </label>
                     <input
                       type="text"
@@ -979,7 +976,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                       if (isFinite(n) && n > 0) onSaveUsdRate(n);
                       else onToast('Tỷ giá phải lớn hơn 0.', 'er');
                     }}
-                    className="h-10 px-4 mt-5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[13px] font-semibold cursor-pointer"
+                    className="h-10 px-4 mt-5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[13px] font-semibold shrink-0 cursor-pointer"
                   >
                     Lưu tỷ giá
                   </button>
@@ -1094,9 +1091,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                   </div>
                 )}
 
-                <p className="text-[13px] text-slate-400 leading-relaxed">
-                  Ai có link này sẽ truy cập được sổ của bạn. Không chia sẻ link
-                  riêng cho người khác.
+                <p className="text-[13px] text-slate-400">
+                  Không chia sẻ link riêng này.
                 </p>
               </div>
             </div>

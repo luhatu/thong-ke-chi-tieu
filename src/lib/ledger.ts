@@ -640,3 +640,164 @@ export function balanceAtDate(
 
   return { co: false, nat: 0, kvnd: 0 };
 }
+
+export interface PartnerMatch {
+  key: string;
+  kind: 'pending_cn' | 'confirmed_cn' | 'partner_tx';
+  partnerId: string;
+  partnerName: string;
+  label: string;
+  sublabel: string;
+  cn?: BootData['cn'][number];
+  tx?: Transaction;
+  canAutoConfirm: boolean;
+}
+
+export function findPartnerMatches(
+  D: BootData,
+  q: QueueItem[],
+  params: {
+    mode: 'chi' | 'thu' | 'chuyen';
+    ngay: string;
+    amtKvnd: number;
+    acc: string;
+    to: string;
+    partnerId: string;
+  }
+): PartnerMatch[] {
+  const { mode, ngay, amtKvnd, acc, to, partnerId } = params;
+  if (!ngay || !(amtKvnd > 0)) return [];
+
+  let targetPartnerId = '';
+  let myDir: 'out' | 'in' = 'out';
+
+  if (mode === 'chuyen') {
+    if (acc.startsWith('from_u:')) {
+      targetPartnerId = acc.slice(7);
+      myDir = 'in';
+    } else if (to.startsWith('u:')) {
+      targetPartnerId = to.slice(2);
+      myDir = 'out';
+    } else {
+      return [];
+    }
+  } else {
+    if (!partnerId) return [];
+    targetPartnerId = partnerId;
+    myDir = mode === 'chi' ? 'out' : 'in';
+  }
+
+  if (!targetPartnerId || targetPartnerId === D.me.id) return [];
+
+  const partnerName = uname(D, targetPartnerId);
+  const sameAmt = (v: number) => Math.abs((v || 0) - amtKvnd) < 0.0051;
+  const out: PartnerMatch[] = [];
+  const seenCnIds = new Set<string>();
+
+  for (const cn of D.cn) {
+    if (cn.trang_thai === 'da_huy') continue;
+    if (cn.ngay !== ngay || !sameAmt(cn.so_tien_kvnd)) continue;
+
+    const involvesPair =
+      (cn.tu_nguoi_id === D.me.id && cn.den_nguoi_id === targetPartnerId) ||
+      (cn.den_nguoi_id === D.me.id && cn.tu_nguoi_id === targetPartnerId);
+    if (!involvesPair) continue;
+
+    const p = parseCnMeta(cn);
+    const isTc = p.tag === 'thu_chi' || cn.id.startsWith('tc_');
+
+    // Did partner record the opposite side?
+    let partnerRecordedOpposite = false;
+    let desc = '';
+
+    if (myDir === 'out') {
+      // I'm sending/spending to partner -> look for partner receiving/earning from me
+      if (cn.den_nguoi_id === targetPartnerId && !!cn.den_tai_khoan_id) {
+        partnerRecordedOpposite = true;
+        desc = isTc
+          ? `${partnerName} đã ghi Thu từ bạn`
+          : `${partnerName} đã ghi Nhận từ bạn`;
+      }
+    } else {
+      // I'm receiving/earning from partner -> look for partner sending/spending to me
+      if (cn.tu_nguoi_id === targetPartnerId && !!cn.tu_tai_khoan_id) {
+        partnerRecordedOpposite = true;
+        desc = isTc
+          ? `${partnerName} đã ghi Chi cho bạn`
+          : `${partnerName} đã ghi Chuyển cho bạn`;
+      }
+    }
+
+    if (!partnerRecordedOpposite) continue;
+
+    seenCnIds.add(cn.id);
+    const isPending = cn.trang_thai === 'cho_xac_nhan';
+    const isConfirmed = cn.trang_thai === 'da_xac_nhan';
+    const accObj = accById(
+      D,
+      myDir === 'out' ? cn.den_tai_khoan_id : cn.tu_tai_khoan_id
+    );
+    const subParts = [
+      accObj ? accFullName(D, accObj) : '',
+      isPending ? 'đang chờ xác nhận' : isConfirmed ? 'đã khớp trước đó' : 'chờ đối chiếu',
+      cn.ghi_chu,
+    ].filter(Boolean);
+
+    out.push({
+      key: `cn_${cn.id}`,
+      kind: isPending ? 'pending_cn' : 'confirmed_cn',
+      partnerId: targetPartnerId,
+      partnerName,
+      label: desc,
+      sublabel: subParts.join(' · '),
+      cn,
+      canAutoConfirm: isPending,
+    });
+  }
+
+  const gd = viewGd(D, q);
+  for (const t of gd) {
+    if (t.trang_thai !== 'ok' || t.nguoi_id !== targetPartnerId) continue;
+    if (t.ngay !== ngay || !sameAmt(t.so_tien_kvnd)) continue;
+    if (t.chuyen_id && seenCnIds.has(t.chuyen_id)) continue;
+
+    const isOpposite =
+      myDir === 'out'
+        ? t.loai === 'thu' || t.loai === 'chuyen_den'
+        : t.loai === 'chi' || t.loai === 'chuyen_di';
+    if (!isOpposite) continue;
+
+    const accObj = accById(D, t.tai_khoan_id);
+    const txKindLabel =
+      t.loai === 'thu'
+        ? t.danh_muc_id
+          ? `Thu · ${catLabel(D, t.danh_muc_id)}`
+          : 'Thu nhập'
+        : t.loai === 'chi'
+        ? t.danh_muc_id
+          ? `Chi · ${catLabel(D, t.danh_muc_id)}`
+          : 'Chi tiêu'
+        : t.loai === 'chuyen_den'
+        ? 'Nhận chuyển khoản'
+        : 'Chuyển khoản đi';
+
+    const subParts = [
+      accObj ? accFullName(D, accObj) : '',
+      t.ghi_chu,
+    ].filter(Boolean);
+
+    out.push({
+      key: `tx_${t.id}`,
+      kind: 'partner_tx',
+      partnerId: targetPartnerId,
+      partnerName,
+      label: `${partnerName} đã ghi ${txKindLabel}`,
+      sublabel: subParts.join(' · '),
+      tx: t,
+      canAutoConfirm: false,
+    });
+  }
+
+  return out;
+}
+

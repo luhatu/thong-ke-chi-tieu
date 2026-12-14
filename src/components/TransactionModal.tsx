@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeftRight,
   Calendar,
   Check,
@@ -8,13 +9,14 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { BootData, DraftPreset, Transaction } from '../types';
+import { BootData, DraftPreset, QueueItem, Transaction } from '../types';
 import {
   dateShort,
   dayLabel,
   dong,
   fmt,
   numRaw,
+  r1,
   shiftMonth,
   today,
 } from '../lib/format';
@@ -29,6 +31,7 @@ import {
   catOk,
   defAcc,
   dmById,
+  findPartnerMatches,
   mainsTk,
   myAccs,
   needAmt2,
@@ -40,6 +43,7 @@ import {
 
 interface TransactionModalProps {
   D: BootData;
+  q: QueueItem[];
   isOpen: boolean;
   editingTx: Transaction | null;
   preset: DraftPreset | null;
@@ -58,6 +62,8 @@ interface TransactionModalProps {
       cs?: string;
       cnId?: string;
       doi_tac_id?: string;
+      skipNotify?: boolean;
+      matchCnId?: string;
     }
   ) => void;
   onSaveEdit: (tx: Transaction, patch: Record<string, any>) => void;
@@ -70,6 +76,7 @@ type PickerTarget = 'acc' | 'dm' | 'to' | 'date' | null;
 
 export const TransactionModal: React.FC<TransactionModalProps> = ({
   D,
+  q,
   isOpen,
   editingTx,
   preset,
@@ -92,6 +99,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const [note, setNote] = useState('');
   const [partnerId, setPartnerId] = useState('');
   const [initialPartnerId, setInitialPartnerId] = useState('');
+  const [skipNotify, setSkipNotify] = useState(true);
   const [picker, setPicker] = useState<PickerTarget>(null);
   const [err, setErr] = useState('');
 
@@ -255,6 +263,31 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const unit = selectedAcc?.tien_te === 'USD' ? 'USD' : 'k';
   const parsedAmt = numRaw(amt);
   const rate = usdRate(D);
+  const amtKvnd =
+    isFinite(parsedAmt) && parsedAmt > 0
+      ? unit === 'USD' && rate > 0
+        ? r1(parsedAmt * rate)
+        : r1(parsedAmt)
+      : 0;
+
+  const partnerMatches = useMemo(() => {
+    if (!isOpen || editingTx || !(amtKvnd > 0)) return [];
+    return findPartnerMatches(D, q, {
+      mode,
+      ngay,
+      amtKvnd,
+      acc,
+      to,
+      partnerId,
+    });
+  }, [isOpen, editingTx, D, q, mode, ngay, amtKvnd, acc, to, partnerId]);
+
+  const matchSignature = partnerMatches.map((m) => m.key).join(',');
+  useEffect(() => {
+    if (matchSignature) {
+      setSkipNotify(true);
+    }
+  }, [matchSignature]);
 
   const shiftDate = (delta: number) => {
     const p = ngay.split('-').map(Number);
@@ -362,6 +395,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         }
         onSaveEdit(editingTx, patch);
       } else {
+        const pendingMatch = partnerMatches.find(
+          (m) => m.canAutoConfirm && m.cn
+        );
         onSaveNew('chuyen', {
           ngay,
           acc,
@@ -371,6 +407,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           amt2: parsedAmt2,
           note: note.trim(),
           cnId: preset?.cnId,
+          matchCnId: pendingMatch?.cn?.id,
+          skipNotify: partnerMatches.length > 0 ? skipNotify : undefined,
         });
       }
       return;
@@ -391,6 +429,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       if (partnerId !== initialPartnerId) patch.doi_tac_id = partnerId;
       onSaveEdit(editingTx, patch);
     } else {
+      const pendingMatch = partnerMatches.find(
+        (m) => m.canAutoConfirm && m.cn
+      );
       onSaveNew(mode, {
         ngay,
         acc,
@@ -399,8 +440,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         amt: parsedAmt,
         note: note.trim(),
         cs: preset?.cs,
-        cnId: preset?.cnId,
+        cnId: preset?.cnId || pendingMatch?.cn?.id,
         doi_tac_id: partnerId || undefined,
+        skipNotify: partnerMatches.length > 0 ? skipNotify : undefined,
       });
     }
   };
@@ -497,16 +539,11 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               </div>
             </div>
 
-            <div className="p-3.5 rounded-xl bg-slate-100 dark:bg-slate-800/70 text-[13px] text-slate-600 dark:text-slate-300 leading-relaxed">
-              {editingTx.nguoi_id !== D.me.id
-                ? `Đây là giao dịch do ${uname(
-                    D,
-                    editingTx.nguoi_id
-                  )} ghi, bạn chỉ có quyền xem.`
-                : isDeletableSystem
-                ? 'Khoản mở đầu / định giá lại không sửa trực tiếp được, bạn chỉ có thể xóa.'
-                : 'Khoản chuyển giữa hai thành viên không sửa trực tiếp được.'}
-            </div>
+            {editingTx.nguoi_id !== D.me.id && (
+              <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-800/70 text-[13px] text-slate-600 dark:text-slate-300">
+                Giao dịch của {uname(D, editingTx.nguoi_id)} (chỉ xem)
+              </div>
+            )}
 
             <div className="flex gap-2.5 pt-2">
               {canCancelTransfer && pendingCn && (
@@ -537,7 +574,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             </div>
           </div>
         ) : (
-          <form onSubmit={handleSave} className="flex-1 flex flex-col min-h-0">
+          <form onSubmit={handleSave} className="flex-1 flex flex-col min-h-0 overflow-x-hidden">
             {/* Money Manager 3-type Tabs */}
             <div className="px-4 pt-3 pb-2">
               <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-900">
@@ -560,7 +597,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                       type="button"
                       disabled={disabled}
                       onClick={() => handleModeSwitch(m)}
-                      className={`h-9 rounded-lg text-[13px] font-semibold transition-all cursor-pointer ${
+                      className={`h-9 px-1 rounded-lg text-[13px] font-semibold whitespace-nowrap transition-all cursor-pointer ${
                         active
                           ? `bg-white dark:bg-[#182026] shadow-xs ${activeText}`
                           : 'text-slate-500 dark:text-slate-400'
@@ -652,14 +689,14 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             </div>
 
             {/* Scrollable Body */}
-            <div className="flex-1 overflow-y-auto px-4 py-2 space-y-3">
+            <div className="flex-1 overflow-y-auto overflow-x-hidden px-4 py-2 space-y-3">
               {/* Row 1: Date */}
               <div className="py-2 border-b border-slate-100 dark:border-slate-800 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-[13px] font-medium text-slate-500 w-24 shrink-0">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[13px] font-medium text-slate-500 w-14 shrink-0">
                     Ngày
                   </span>
-                  <div className="flex items-center gap-1 flex-1 justify-end">
+                  <div className="flex items-center gap-1 flex-1 min-w-0 justify-end">
                     <button
                       type="button"
                       onClick={() => shiftDate(-1)}
@@ -674,14 +711,14 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                         setCalMonth(ngay.slice(0, 7));
                         setPicker(picker === 'date' ? null : 'date');
                       }}
-                      className={`w-[152px] h-9 px-2.5 rounded-lg border text-[14px] font-semibold flex items-center justify-center gap-1.5 shrink-0 tabular-nums transition-colors cursor-pointer ${
+                      className={`w-[164px] h-9 px-2.5 rounded-lg border text-[13.5px] font-semibold flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap tabular-nums transition-colors cursor-pointer ${
                         picker === 'date'
                           ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
                           : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600'
                       }`}
                     >
                       <Calendar className="w-3.5 h-3.5 opacity-70 shrink-0" />
-                      <span className="truncate">
+                      <span>
                         {ngay === todayStr
                           ? `Hôm nay (${dateShort(ngay)})`
                           : ngay.slice(0, 4) !== todayStr.slice(0, 4)
@@ -703,7 +740,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
 
                 {picker === 'date' && (
                   <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-1">
                         <button
                           type="button"
@@ -804,10 +841,10 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               {/* Row 2: Amount */}
               <div className="py-2 border-b border-slate-100 dark:border-slate-800">
                 <div className="flex items-center justify-between gap-3">
-                  <span className="text-[13px] font-medium text-slate-500 w-24 shrink-0">
+                  <span className="text-[13px] font-medium text-slate-500 w-20 sm:w-24 shrink-0">
                     Số tiền
                   </span>
-                  <div className="flex items-baseline gap-1.5 flex-1 justify-end">
+                  <div className="flex items-baseline gap-1.5 flex-1 min-w-0 justify-end">
                     <input
                       type="text"
                       inputMode="decimal"
@@ -815,7 +852,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                       value={amt}
                       onChange={(e) => setAmt(e.target.value)}
                       placeholder="0"
-                      className={`font-num text-right text-2xl font-bold w-full bg-transparent focus:outline-none ${
+                      className={`font-num text-right text-2xl font-bold flex-1 min-w-0 w-full bg-transparent focus:outline-none ${
                         mode === 'chi'
                           ? 'text-[#E53935] dark:text-[#FF6B6B]'
                           : mode === 'thu'
@@ -828,7 +865,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     </span>
                   </div>
                 </div>
-                <div className="flex items-center justify-between mt-1.5 gap-2">
+                <div className="flex flex-wrap items-center justify-between mt-1.5 gap-x-2 gap-y-1.5">
                   <span className="text-[13px] text-slate-400">
                     {isFinite(parsedAmt) && parsedAmt > 0
                       ? unit === 'USD'
@@ -837,11 +874,11 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                           : ''
                         : `= ${dong(parsedAmt)}`
                       : unit === 'k'
-                      ? 'Đơn vị nghìn đồng (vd: 50 = 50,000đ)'
+                      ? 'Đơn vị nghìn đồng'
                       : 'Đơn vị USD'}
                   </span>
                   {!isReadOnly && unit === 'k' && (
-                    <div className="flex items-center gap-1 shrink-0">
+                    <div className="flex flex-wrap items-center justify-end gap-1 ml-auto">
                       {(editingTx ? [-50, 50, 100, 500] : [50, 100, 500]).map((v) => (
                         <button
                           key={v}
@@ -854,7 +891,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                             );
                             setAmt(next > 0 ? String(next) : '');
                           }}
-                          className="px-2.5 py-1 rounded-md text-[13px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                          className="px-2 py-1 rounded-md text-[13px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
                         >
                           {v > 0 ? `+${v}k` : `${v}k`}
                         </button>
@@ -895,7 +932,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     : 'cursor-pointer'
                 }`}
               >
-                <span className="text-[13px] font-medium text-slate-500 w-24 shrink-0">
+                <span className="text-[13px] font-medium text-slate-500 w-20 sm:w-24 shrink-0">
                   {mode === 'chuyen'
                     ? isReceiveFromUser
                       ? 'Nhận từ'
@@ -1044,7 +1081,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                         : 'cursor-pointer'
                     }`}
                   >
-                    <span className="text-[13px] font-medium text-slate-500 w-24 shrink-0">
+                    <span className="text-[13px] font-medium text-slate-500 w-20 sm:w-24 shrink-0">
                       {isReceiveFromUser ? 'Vào tài khoản' : 'Đến'}
                     </span>
                     <div className="flex items-center gap-2 min-w-0">
@@ -1176,27 +1213,24 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                           )}
                         </div>
                       ))}
-                      <div className="text-[13px] text-teal-700/80 dark:text-teal-300/80">
-                        Hoặc nhập số tiền bên trên rồi bấm Lưu để ghi trực tiếp khoản mới nhận.
-                      </div>
                     </div>
                   )}
 
                   {dualCurrency && (
-                    <div className="flex items-center justify-between py-2 border-b border-slate-100 dark:border-slate-800">
-                      <span className="text-[13px] font-medium text-slate-500 w-24 shrink-0">
+                    <div className="flex items-center justify-between gap-2 py-2 border-b border-slate-100 dark:border-slate-800">
+                      <span className="text-[13px] font-medium text-slate-500 w-20 sm:w-24 shrink-0">
                         Số tiền nhận
                       </span>
-                      <div className="flex items-baseline gap-1.5 flex-1 justify-end">
+                      <div className="flex items-baseline gap-1.5 flex-1 min-w-0 justify-end">
                         <input
                           type="text"
                           inputMode="decimal"
                           value={amt2}
                           onChange={(e) => setAmt2(e.target.value)}
                           placeholder="0"
-                          className="font-num text-right text-lg font-bold w-full bg-transparent text-slate-900 dark:text-white focus:outline-none"
+                          className="font-num text-right text-lg font-bold flex-1 min-w-0 w-full bg-transparent text-slate-900 dark:text-white focus:outline-none"
                         />
-                        <span className="text-[13px] font-semibold text-slate-500">
+                        <span className="text-[13px] font-semibold text-slate-500 shrink-0">
                           {selectedTo?.tien_te === 'USD' ? 'USD' : 'k'}
                         </span>
                       </div>
@@ -1210,7 +1244,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     onClick={() => setPicker(picker === 'dm' ? null : 'dm')}
                     className="w-full flex items-center justify-between py-2.5 border-b border-slate-100 dark:border-slate-800 text-left cursor-pointer"
                   >
-                    <span className="text-[13px] font-medium text-slate-500 w-24 shrink-0">
+                    <span className="text-[13px] font-medium text-slate-500 w-20 sm:w-24 shrink-0">
                       Danh mục
                     </span>
                     <div className="flex items-center gap-2 min-w-0">
@@ -1290,7 +1324,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
 
               {/* Row 5: Note */}
               <div className="flex items-center justify-between gap-3 py-2 border-b border-slate-100 dark:border-slate-800">
-                <span className="text-[13px] font-medium text-slate-500 w-24 shrink-0">
+                <span className="text-[13px] font-medium text-slate-500 w-20 sm:w-24 shrink-0">
                   Ghi chú
                 </span>
                 <input
@@ -1299,14 +1333,14 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
                   placeholder="Thêm ghi chú (tùy chọn)..."
-                  className="flex-1 text-right text-[15px] text-slate-900 dark:text-slate-100 bg-transparent focus:outline-none placeholder:text-slate-400"
+                  className="flex-1 min-w-0 w-full text-right text-[15px] text-slate-900 dark:text-slate-100 bg-transparent focus:outline-none placeholder:text-slate-400"
                 />
               </div>
 
               {/* Row 6: Optional Family Member Partner tag for thu/chi reconciliation */}
               {(mode === 'chi' || mode === 'thu') && otherUsers.length > 0 && (
                 <div className="flex items-center justify-between gap-3 py-2 border-b border-slate-100 dark:border-slate-800">
-                  <span className="text-[13px] font-medium text-slate-500 w-24 shrink-0">
+                  <span className="text-[13px] font-medium text-slate-500 w-20 sm:w-24 shrink-0">
                     {mode === 'chi' ? 'Chi cho' : 'Thu từ'}
                   </span>
                   <div className="flex items-center gap-1.5 flex-wrap justify-end">
@@ -1339,29 +1373,80 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 </div>
               )}
 
-              {partnerId && (mode === 'chi' || mode === 'thu') && (
-                <div className="text-[13px] text-teal-800 dark:text-teal-200 bg-teal-50 dark:bg-teal-950/40 px-3 py-2 rounded-xl">
-                  Khoản {mode === 'chi' ? 'chi cho' : 'thu từ'}{' '}
-                  <strong>{uname(D, partnerId)}</strong> sẽ gửi thông báo để{' '}
-                  {uname(D, partnerId)} kiểm tra và chốt khớp.
-                </div>
-              )}
-
-              {isEditingFamilyTransfer && (
-                <div className="text-[13px] text-teal-800 dark:text-teal-200 bg-teal-50 dark:bg-teal-950/40 px-3 py-2 rounded-xl">
-                  Bạn có thể sửa trực tiếp số tiền, ngày, tài khoản hoặc hủy khoản chuyển này.{' '}
-                  {targetUser
-                    ? targetUser.ten
-                    : sourceUser
-                    ? sourceUser.ten
-                    : 'Người kia'}{' '}
-                  sẽ nhận thông báo để xác nhận hoặc gán lại sai lệch.
-                </div>
-              )}
-
               {preset?.cs && (
                 <div className="text-[13px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 rounded-xl">
-                  Khoản này sẽ được gắn trực tiếp vào điểm chốt số dư để xử lý độ lệch.
+                  Gắn vào điểm chốt số dư
+                </div>
+              )}
+
+              {partnerMatches.length > 0 && (
+                <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 space-y-2">
+                  <div className="flex items-start gap-2 text-[13px] font-bold text-amber-900 dark:text-amber-200">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                    <span>
+                      {partnerMatches[0].partnerName} đã có khoản tương ứng ngày{' '}
+                      {dateShort(ngay)}:
+                    </span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {partnerMatches.map((m) => {
+                      const matchAccId = isReceiveFromUser
+                        ? selectedTo?.id
+                        : selectedAcc?.id;
+                      return (
+                        <div
+                          key={m.key}
+                          className="bg-white dark:bg-[#182026] rounded-xl p-2.5 border border-amber-200/80 dark:border-amber-900/60 space-y-1.5"
+                        >
+                          <div className="flex items-baseline justify-between gap-2">
+                            <span className="text-[13.5px] font-semibold text-slate-900 dark:text-white truncate">
+                              {m.label}
+                            </span>
+                            <span className="font-num text-[14px] font-bold text-amber-700 dark:text-amber-300 shrink-0">
+                              {fmt(amtKvnd)}k
+                            </span>
+                          </div>
+                          {m.sublabel && (
+                            <div className="text-[12.5px] text-slate-500 truncate">
+                              {m.sublabel}
+                            </div>
+                          )}
+                          {mode === 'chuyen' &&
+                            m.canAutoConfirm &&
+                            m.cn &&
+                            onConfirmPendingTransfer &&
+                            matchAccId && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onConfirmPendingTransfer(m.cn!.id, matchAccId)
+                                }
+                                className="w-full h-9 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[13px] font-semibold cursor-pointer"
+                              >
+                                Khớp với khoản của {m.partnerName}
+                              </button>
+                            )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {!(
+                    mode === 'chuyen' &&
+                    partnerMatches.some((m) => m.canAutoConfirm)
+                  ) && (
+                    <label className="flex items-center gap-2 text-[13px] text-amber-900 dark:text-amber-200 cursor-pointer pt-0.5">
+                      <input
+                        type="checkbox"
+                        checked={skipNotify}
+                        onChange={(e) => setSkipNotify(e.target.checked)}
+                        className="w-4 h-4 rounded accent-teal-700 shrink-0"
+                      />
+                      <span>
+                        Không gửi thông báo xác nhận cho{' '}
+                        {partnerMatches[0].partnerName}
+                      </span>
+                    </label>
+                  )}
                 </div>
               )}
 
