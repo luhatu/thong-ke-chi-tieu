@@ -463,7 +463,7 @@ function AppInner() {
     };
     if (mode === 'chuyen') {
       rec.tai_khoan_den_id = p.to;
-      if (p.amt2 !== undefined) rec.so_tien_den = p.amt2;
+      rec.so_tien_den = p.amt2 !== undefined ? p.amt2 : p.amt;
     } else {
       rec.danh_muc_id = p.dm;
       if (p.cs) rec.doi_soat_id = p.cs;

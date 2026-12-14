@@ -376,7 +376,7 @@ export function demoExecute(
       danh_muc_id: p.danh_muc_id || '',
       so_tien_nguyen_te: n,
       so_tien_kvnd: acc?.tien_te === 'USD' ? r1(n * rate) : n,
-      so_tien_den: p.so_tien_den ?? null,
+      so_tien_den: p.so_tien_den ?? (p.loai === 'chuyen' ? n : null),
       ghi_chu: p.ghi_chu || '',
       chuyen_id: '',
       doi_soat_id: p.doi_soat_id || '',
@@ -396,6 +396,12 @@ export function demoExecute(
           acc?.tien_te === 'USD'
             ? r1(updated.so_tien_nguyen_te * rate)
             : updated.so_tien_nguyen_te;
+        if (updated.loai === 'chuyen' && p.so_tien_den === undefined) {
+          const den = next.tk.find((a) => a.id === updated.tai_khoan_den_id);
+          if (acc && den && acc.tien_te === den.tien_te) {
+            updated.so_tien_den = updated.so_tien_nguyen_te;
+          }
+        }
       }
       pt.SoGiaoDich = [updated];
     }

@@ -135,7 +135,7 @@ export function viewGd(D: BootData, q: QueueItem[]): Transaction[] {
         danh_muc_id: p.danh_muc_id || '',
         so_tien_nguyen_te: n,
         so_tien_kvnd: r1(n * rate),
-        so_tien_den: p.so_tien_den || null,
+        so_tien_den: p.so_tien_den ?? (p.loai === 'chuyen' ? n : null),
         ghi_chu: p.ghi_chu || '',
         trang_thai: 'ok',
         la_dieu_chinh: 0,
@@ -158,6 +158,10 @@ export function viewGd(D: BootData, q: QueueItem[]): Transaction[] {
         o.so_tien_kvnd = r1(
           +p.so_tien * (a && a.tien_te === 'USD' ? usdRate(D) : 1)
         );
+        if (o.loai === 'chuyen' && p.so_tien_den === undefined) {
+          const den = accById(D, o.tai_khoan_den_id);
+          if (a && den && a.tien_te === den.tien_te) o.so_tien_den = +p.so_tien;
+        }
       }
       if (p.so_tien_den !== undefined) o.so_tien_den = p.so_tien_den;
       rows[i] = o;
@@ -199,7 +203,7 @@ export function tacDong(t: Transaction, accId: string): number {
     case 'chuyen':
       return (
         (t.tai_khoan_id === accId ? -n : 0) +
-        (t.tai_khoan_den_id === accId ? t.so_tien_den || 0 : 0)
+        (t.tai_khoan_den_id === accId ? (t.so_tien_den ?? n) : 0)
       );
     default:
       return 0;

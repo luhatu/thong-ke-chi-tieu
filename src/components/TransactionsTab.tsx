@@ -178,6 +178,8 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
     let dotColor = accColor(D, acc);
     let amountStr = fmt(t.so_tien_nguyen_te) + unit;
     let amountClass = 'text-slate-700 dark:text-slate-200';
+    let transferOutStr = '';
+    let transferInStr = '';
 
     if (t.loai === 'chi') {
       title = catLabel(D, t.danh_muc_id);
@@ -194,12 +196,19 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
     } else if (t.loai === 'chuyen') {
       title = `${accLabel} → ${accFullName(D, den)}`;
       subtitleParts = ['Chuyển khoản', userTag, t.ghi_chu, t._p ? 'chờ gửi' : ''];
-      amountStr =
-        fmt(t.so_tien_nguyen_te) +
-        unit +
-        (den && acc && den.tien_te !== acc.tien_te && t.so_tien_den != null
-          ? ` → ${fmt(t.so_tien_den)}${den.tien_te === 'USD' ? '$' : 'k'}`
-          : '');
+      const outAmtStr = fmt(t.so_tien_nguyen_te) + unit;
+      const inUnit = den?.tien_te === 'USD' ? '$' : 'k';
+      const inAmtStr = fmt(t.so_tien_den ?? t.so_tien_nguyen_te) + inUnit;
+      if (fltAcc && t.tai_khoan_id === fltAcc) {
+        amountStr = '−' + outAmtStr;
+        amountClass = 'text-[#E53935] dark:text-[#FF6B6B]';
+      } else if (fltAcc && t.tai_khoan_den_id === fltAcc) {
+        amountStr = '+' + inAmtStr;
+        amountClass = 'text-[#2563EB] dark:text-[#60A5FA]';
+      } else {
+        transferOutStr = '−' + outAmtStr;
+        transferInStr = '+' + inAmtStr;
+      }
     } else if (t.loai === 'chuyen_di') {
       title = `Chuyển cho ${cn ? uname(D, cn.den_nguoi_id) : '?'}`;
       subtitleParts = [
@@ -240,7 +249,16 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
 
     const subtitle = subtitleParts.filter(Boolean).join(' · ');
 
-    return { title, subtitle, dotColor, amountStr, amountClass, isTransfer: t.loai === 'chuyen' };
+    return {
+      title,
+      subtitle,
+      dotColor,
+      amountStr,
+      amountClass,
+      transferOutStr,
+      transferInStr,
+      isTransfer: t.loai === 'chuyen',
+    };
   };
 
   const dayListToShow =
@@ -590,13 +608,26 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                           )}
                         </div>
                         <div className="text-right shrink-0">
-                          <div className={`font-num text-[15px] font-bold ${d.amountClass}`}>
-                            {d.amountStr}
-                          </div>
-                          {accById(D, t.tai_khoan_id)?.tien_te === 'USD' && (
-                            <div className="font-num text-[13px] text-slate-400">
-                              ≈ {dong(t.so_tien_kvnd)}
+                          {d.transferOutStr ? (
+                            <div className="font-num leading-tight">
+                              <div className="text-[14px] font-bold text-[#E53935] dark:text-[#FF6B6B]">
+                                {d.transferOutStr}
+                              </div>
+                              <div className="text-[13px] font-semibold text-[#2563EB] dark:text-[#60A5FA]">
+                                {d.transferInStr}
+                              </div>
                             </div>
+                          ) : (
+                            <>
+                              <div className={`font-num text-[15px] font-bold ${d.amountClass}`}>
+                                {d.amountStr}
+                              </div>
+                              {accById(D, t.tai_khoan_id)?.tien_te === 'USD' && (
+                                <div className="font-num text-[13px] text-slate-400">
+                                  ≈ {dong(t.so_tien_kvnd)}
+                                </div>
+                              )}
+                            </>
                           )}
                         </div>
                       </button>

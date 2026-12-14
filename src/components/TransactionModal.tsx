@@ -669,6 +669,26 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     </div>
                   )}
                 </div>
+                {mode === 'chuyen' &&
+                  !isReceiveFromUser &&
+                  !targetUser &&
+                  selectedAcc &&
+                  selectedTo &&
+                  isFinite(parsedAmt) &&
+                  parsedAmt > 0 &&
+                  !dualCurrency && (
+                    <div className="mt-1.5 text-[13px] flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <span className="font-num font-semibold text-[#E53935] dark:text-[#FF6B6B]">
+                        −{fmt(parsedAmt)}
+                        {unit === 'USD' ? '$' : 'k'} ({selectedAcc.ten})
+                      </span>
+                      <span className="text-slate-400">→</span>
+                      <span className="font-num font-semibold text-[#2563EB] dark:text-[#60A5FA]">
+                        +{fmt(parsedAmt)}
+                        {unit === 'USD' ? '$' : 'k'} ({selectedTo.ten})
+                      </span>
+                    </div>
+                  )}
               </div>
 
               {/* Row 3: Account (From) */}

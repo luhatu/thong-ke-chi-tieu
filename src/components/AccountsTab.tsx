@@ -632,6 +632,34 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                 const cn = t.chuyen_id
                   ? D.cn.find((c) => c.id === t.chuyen_id)
                   : undefined;
+                const isChuyenOut =
+                  t.loai === 'chuyen' && t.tai_khoan_id === activeAcc.id;
+                const isChuyenIn =
+                  t.loai === 'chuyen' && t.tai_khoan_den_id === activeAcc.id;
+                const isNeg =
+                  t.loai === 'chi' ||
+                  t.loai === 'chuyen_di' ||
+                  isChuyenOut ||
+                  (t.loai === 'dinh_gia_lai' && t.so_tien_kvnd < 0) ||
+                  (t.loai === 'mo_dau' && t.so_tien_nguyen_te < 0);
+                const isPos =
+                  t.loai === 'thu' ||
+                  t.loai === 'chuyen_den' ||
+                  t.loai === 'chuyen_hoan' ||
+                  isChuyenIn ||
+                  (t.loai === 'dinh_gia_lai' && t.so_tien_kvnd > 0) ||
+                  (t.loai === 'mo_dau' && t.so_tien_nguyen_te > 0);
+                const rawAmt = isChuyenIn
+                  ? t.so_tien_den ?? t.so_tien_nguyen_te
+                  : t.loai === 'dinh_gia_lai'
+                  ? Math.abs(t.so_tien_kvnd)
+                  : Math.abs(t.so_tien_nguyen_te);
+                const unitStr =
+                  t.loai === 'dinh_gia_lai'
+                    ? 'k'
+                    : activeAcc.tien_te === 'USD'
+                    ? '$'
+                    : 'k';
                 return (
                   <button
                     key={t.id}
@@ -649,8 +677,12 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                           ? `Chuyển cho ${cn ? uname(D, cn.den_nguoi_id) : '?'}`
                           : t.loai === 'chuyen_den'
                           ? `Nhận từ ${cn ? uname(D, cn.tu_nguoi_id) : '?'}`
+                          : t.loai === 'chuyen_hoan'
+                          ? 'Hoàn tiền chuyển'
                           : t.loai === 'mo_dau'
                           ? 'Số dư mở đầu'
+                          : t.loai === 'dinh_gia_lai'
+                          ? 'Định giá lại'
                           : t.loai}
                       </div>
                       <div className="text-[13px] text-slate-400 truncate mt-0.5">
@@ -660,20 +692,16 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                     </div>
                   <span
                     className={`font-num text-[14px] font-bold shrink-0 ${
-                      t.loai === 'chi' || t.loai === 'chuyen_di'
-                        ? 'text-[#E53935]'
-                        : t.loai === 'thu' || t.loai === 'chuyen_den'
-                        ? 'text-[#2563EB]'
+                      isNeg
+                        ? 'text-[#E53935] dark:text-[#FF6B6B]'
+                        : isPos
+                        ? 'text-[#2563EB] dark:text-[#60A5FA]'
                         : 'text-slate-600 dark:text-slate-300'
                     }`}
                   >
-                    {t.loai === 'chi' || t.loai === 'chuyen_di'
-                      ? '−'
-                      : t.loai === 'thu' || t.loai === 'chuyen_den'
-                      ? '+'
-                      : ''}
-                    {fmt(t.so_tien_nguyen_te)}
-                    {activeAcc.tien_te === 'USD' ? '$' : 'k'}
+                    {isNeg ? '−' : isPos ? '+' : ''}
+                    {fmt(rawAmt)}
+                    {unitStr}
                   </span>
                 </button>
                 );

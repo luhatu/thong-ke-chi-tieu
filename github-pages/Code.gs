@@ -287,7 +287,7 @@ function tacDong_(t, accId) {
       if (t.tai_khoan_id === accId) r -= n; break;
     case 'chuyen':
       if (t.tai_khoan_id === accId) r -= n;
-      if (t.tai_khoan_den_id === accId) r += (t.so_tien_den || 0);
+      if (t.tai_khoan_den_id === accId) r += (t.so_tien_den !== null && t.so_tien_den !== '' && t.so_tien_den !== undefined ? t.so_tien_den : n);
       break;
   }
   return r;
