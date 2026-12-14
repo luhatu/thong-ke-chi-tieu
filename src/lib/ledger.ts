@@ -347,6 +347,102 @@ export function computeLedger(D: BootData, q: QueueItem[]): LedgerResult {
   return { rows, props, nones, liveBalanceByAcc };
 }
 
+export function accountRunningBalances(
+  D: BootData,
+  q: QueueItem[],
+  acc: Account,
+  userId: string,
+  fallbackCurrentNat?: number | null
+): Map<string, number> {
+  const out = new Map<string, number>();
+  const mine = viewGd(D, q)
+    .filter(
+      (t) =>
+        t.trang_thai === 'ok' &&
+        t.nguoi_id === userId &&
+        (t.tai_khoan_id === acc.id || t.tai_khoan_den_id === acc.id)
+    )
+    .sort(
+      (a, b) =>
+        a.ngay.localeCompare(b.ngay) ||
+        ((a.tao_luc || '9') + a.id).localeCompare((b.tao_luc || '9') + b.id)
+    );
+
+  if (!mine.length) return out;
+
+  if (userId !== D.me.id) {
+    if (fallbackCurrentNat === null || fallbackCurrentNat === undefined) {
+      return out;
+    }
+    let bal = fallbackCurrentNat;
+    for (let i = mine.length - 1; i >= 0; i--) {
+      const t = mine[i];
+      out.set(t.id, rnd(acc, bal));
+      bal = rnd(acc, bal - tacDong(t, acc.id));
+    }
+    return out;
+  }
+
+  const cmp = (a: Checkpoint, b: Checkpoint) =>
+    a.ngay < b.ngay
+      ? -1
+      : a.ngay > b.ngay
+      ? 1
+      : a.chot_luc < b.chot_luc
+      ? -1
+      : a.chot_luc > b.chot_luc
+      ? 1
+      : 0;
+
+  const cps = viewCs(D, q)
+    .filter((c) => c.tai_khoan_id === acc.id)
+    .sort(cmp);
+
+  if (!cps.length) {
+    if (!mine.some((t) => t.loai === 'mo_dau')) return out;
+    let bal = 0;
+    for (const t of mine) {
+      bal = rnd(acc, bal + tacDong(t, acc.id));
+      out.set(t.id, bal);
+    }
+    return out;
+  }
+
+  // Segment 0: transactions up to first checkpoint (walk backwards from cps[0])
+  const seg0 = mine.filter((t) => inRange(t, cps[0]));
+  let backBal = cps[0].so_nguyen_te;
+  for (let i = seg0.length - 1; i >= 0; i--) {
+    const t = seg0[i];
+    out.set(t.id, rnd(acc, backBal));
+    backBal = rnd(acc, backBal - tacDong(t, acc.id));
+  }
+
+  // Segments between checkpoints
+  for (let k = 1; k < cps.length; k++) {
+    const prev = cps[k - 1];
+    const curr = cps[k];
+    let bal = prev.so_nguyen_te;
+    for (const t of mine) {
+      if (!inRange(t, prev) && inRange(t, curr)) {
+        bal = rnd(acc, bal + tacDong(t, acc.id));
+        out.set(t.id, bal);
+      }
+    }
+  }
+
+  // Final segment after last checkpoint
+  const last = cps[cps.length - 1];
+  let liveBal = last.so_nguyen_te;
+  for (const t of mine) {
+    if (!inRange(t, last)) {
+      liveBal = rnd(acc, liveBal + tacDong(t, acc.id));
+      out.set(t.id, liveBal);
+    }
+  }
+
+  return out;
+}
+
 export const defAcc = (D: BootData) => {
   const l = myAccs(D);
   return (l.find((a) => a.phia === 'tai_san' && a.tien_te === 'VND') || l[0])?.id || '';

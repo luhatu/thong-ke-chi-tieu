@@ -32,6 +32,7 @@ import {
   accById,
   accColor,
   accFullName,
+  accountRunningBalances,
   byTT,
   catLabel,
   computeLedger,
@@ -213,6 +214,28 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
       )
       .slice(0, 20);
   }, [D, q, activeAcc, who]);
+
+  const activeAccAfterBalances = useMemo(() => {
+    const map = new Map<string, number>();
+    if (!activeAcc) return map;
+    const userIds = new Set<string>([D.me.id]);
+    if (who === 'all') {
+      activeAccTxs.forEach((t) => userIds.add(t.nguoi_id));
+    }
+    userIds.forEach((uid) => {
+      const fallbackNat =
+        uid === D.me.id
+          ? ledger.liveBalanceByAcc[activeAcc.id]?.co
+            ? ledger.liveBalanceByAcc[activeAcc.id].nat
+            : null
+          : bcData?.tai_khoan.find(
+              (x) => x.id === activeAcc.id && x.nguoi_id === uid
+            )?.nat ?? null;
+      const userMap = accountRunningBalances(D, q, activeAcc, uid, fallbackNat);
+      userMap.forEach((val, txId) => map.set(txId, val));
+    });
+    return map;
+  }, [D, q, activeAcc, who, activeAccTxs, ledger.liveBalanceByAcc, bcData]);
 
   const vndOpenAccs = useMemo(
     () => openAccs.filter((a) => a.tien_te === 'VND'),
@@ -617,8 +640,8 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
 
         {/* Account Recent Transactions */}
         <div className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
-          <div className="px-4 py-2.5 border-b border-slate-100 dark:border-slate-800">
-            <h4 className="text-[13px] font-bold text-slate-700 dark:text-slate-200">
+          <div className="px-4 py-2.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+            <h4 className="text-[13px] font-bold text-slate-700 dark:text-slate-200 truncate">
               Giao dịch gần đây · {accFullName(D, activeAcc)}
             </h4>
           </div>
@@ -627,86 +650,122 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
               Chưa có giao dịch gần đây.
             </div>
           ) : (
-            <div className="divide-y divide-slate-100 dark:divide-slate-800">
-              {activeAccTxs.map((t) => {
-                const cn = t.chuyen_id
-                  ? D.cn.find((c) => c.id === t.chuyen_id)
-                  : undefined;
-                const isChuyenOut =
-                  t.loai === 'chuyen' && t.tai_khoan_id === activeAcc.id;
-                const isChuyenIn =
-                  t.loai === 'chuyen' && t.tai_khoan_den_id === activeAcc.id;
-                const isNeg =
-                  t.loai === 'chi' ||
-                  t.loai === 'chuyen_di' ||
-                  isChuyenOut ||
-                  (t.loai === 'dinh_gia_lai' && t.so_tien_kvnd < 0) ||
-                  (t.loai === 'mo_dau' && t.so_tien_nguyen_te < 0);
-                const isPos =
-                  t.loai === 'thu' ||
-                  t.loai === 'chuyen_den' ||
-                  t.loai === 'chuyen_hoan' ||
-                  isChuyenIn ||
-                  (t.loai === 'dinh_gia_lai' && t.so_tien_kvnd > 0) ||
-                  (t.loai === 'mo_dau' && t.so_tien_nguyen_te > 0);
-                const rawAmt = isChuyenIn
-                  ? t.so_tien_den ?? t.so_tien_nguyen_te
-                  : t.loai === 'dinh_gia_lai'
-                  ? Math.abs(t.so_tien_kvnd)
-                  : Math.abs(t.so_tien_nguyen_te);
-                const unitStr =
-                  t.loai === 'dinh_gia_lai'
-                    ? 'k'
-                    : activeAcc.tien_te === 'USD'
-                    ? '$'
-                    : 'k';
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => onSelectTx(t)}
-                    className="w-full px-4 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer"
-                  >
-                    <div className="min-w-0">
-                      <div className="text-[14px] font-semibold text-slate-800 dark:text-slate-100 truncate">
-                        {t.danh_muc_id
-                          ? catLabel(D, t.danh_muc_id)
-                          : t.loai === 'chuyen'
-                          ? `${accFullName(D, accById(D, t.tai_khoan_id))} → ${accFullName(D, accById(D, t.tai_khoan_den_id))}`
-                          : t.loai === 'chuyen_di'
-                          ? `Chuyển cho ${cn ? uname(D, cn.den_nguoi_id) : '?'}`
-                          : t.loai === 'chuyen_den'
-                          ? `Nhận từ ${cn ? uname(D, cn.tu_nguoi_id) : '?'}`
-                          : t.loai === 'chuyen_hoan'
-                          ? 'Hoàn tiền chuyển'
-                          : t.loai === 'mo_dau'
-                          ? 'Số dư mở đầu'
-                          : t.loai === 'dinh_gia_lai'
-                          ? 'Định giá lại'
-                          : t.loai}
+            <>
+              <div className="px-3 sm:px-4 py-2 bg-slate-50/80 dark:bg-slate-900/50 border-b border-slate-100 dark:border-slate-800 flex items-center gap-2 text-[13px] font-semibold text-slate-500 dark:text-slate-400">
+                <span className="flex-1 min-w-0">Giao dịch</span>
+                <span className="w-[86px] sm:w-28 text-right shrink-0">
+                  Phát sinh
+                </span>
+                <span className="w-[86px] sm:w-28 text-right shrink-0">
+                  Số dư sau
+                </span>
+              </div>
+              <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                {activeAccTxs.map((t) => {
+                  const cn = t.chuyen_id
+                    ? D.cn.find((c) => c.id === t.chuyen_id)
+                    : undefined;
+                  const isChuyenOut =
+                    t.loai === 'chuyen' && t.tai_khoan_id === activeAcc.id;
+                  const isChuyenIn =
+                    t.loai === 'chuyen' && t.tai_khoan_den_id === activeAcc.id;
+                  const isNeg =
+                    t.loai === 'chi' ||
+                    t.loai === 'chuyen_di' ||
+                    isChuyenOut ||
+                    (t.loai === 'dinh_gia_lai' && t.so_tien_kvnd < 0) ||
+                    (t.loai === 'mo_dau' && t.so_tien_nguyen_te < 0);
+                  const isPos =
+                    t.loai === 'thu' ||
+                    t.loai === 'chuyen_den' ||
+                    t.loai === 'chuyen_hoan' ||
+                    isChuyenIn ||
+                    (t.loai === 'dinh_gia_lai' && t.so_tien_kvnd > 0) ||
+                    (t.loai === 'mo_dau' && t.so_tien_nguyen_te > 0);
+                  const rawAmt = isChuyenIn
+                    ? t.so_tien_den ?? t.so_tien_nguyen_te
+                    : t.loai === 'dinh_gia_lai'
+                    ? Math.abs(t.so_tien_kvnd)
+                    : Math.abs(t.so_tien_nguyen_te);
+                  const unitStr =
+                    t.loai === 'dinh_gia_lai'
+                      ? 'k'
+                      : activeAcc.tien_te === 'USD'
+                      ? '$'
+                      : 'k';
+                  const accUnit = activeAcc.tien_te === 'USD' ? '$' : 'k';
+                  const afterBal = activeAccAfterBalances.get(t.id);
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => onSelectTx(t)}
+                      className="w-full px-3 sm:px-4 py-2.5 flex items-center gap-2 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer"
+                    >
+                      <div className="flex-1 min-w-0">
+                        <div className="text-[14px] font-semibold text-slate-800 dark:text-slate-100 truncate">
+                          {t.danh_muc_id
+                            ? catLabel(D, t.danh_muc_id)
+                            : isChuyenOut
+                            ? `Chuyển sang ${accFullName(
+                                D,
+                                accById(D, t.tai_khoan_den_id)
+                              )}`
+                            : isChuyenIn
+                            ? `Nhận từ ${accFullName(
+                                D,
+                                accById(D, t.tai_khoan_id)
+                              )}`
+                            : t.loai === 'chuyen_di'
+                            ? `Chuyển cho ${
+                                cn ? uname(D, cn.den_nguoi_id) : '?'
+                              }`
+                            : t.loai === 'chuyen_den'
+                            ? `Nhận từ ${cn ? uname(D, cn.tu_nguoi_id) : '?'}`
+                            : t.loai === 'chuyen_hoan'
+                            ? 'Hoàn tiền chuyển'
+                            : t.loai === 'mo_dau'
+                            ? 'Số dư mở đầu'
+                            : t.loai === 'dinh_gia_lai'
+                            ? 'Định giá lại'
+                            : t.loai}
+                        </div>
+                        <div className="text-[13px] text-slate-400 truncate mt-0.5">
+                          {dateShort(t.ngay)} · {uname(D, t.nguoi_id)}
+                          {t.ghi_chu ? ` · ${t.ghi_chu}` : ''}
+                        </div>
                       </div>
-                      <div className="text-[13px] text-slate-400 truncate mt-0.5">
-                        {dateShort(t.ngay)} · {uname(D, t.nguoi_id)}
-                        {t.ghi_chu ? ` · ${t.ghi_chu}` : ''}
-                      </div>
-                    </div>
-                  <span
-                    className={`font-num text-[14px] font-bold shrink-0 ${
-                      isNeg
-                        ? 'text-[#E53935] dark:text-[#FF6B6B]'
-                        : isPos
-                        ? 'text-[#2563EB] dark:text-[#60A5FA]'
-                        : 'text-slate-600 dark:text-slate-300'
-                    }`}
-                  >
-                    {isNeg ? '−' : isPos ? '+' : ''}
-                    {fmt(rawAmt)}
-                    {unitStr}
-                  </span>
-                </button>
-                );
-              })}
-            </div>
+                      <span
+                        className={`font-num text-[13px] sm:text-[14px] font-bold w-[86px] sm:w-28 text-right shrink-0 ${
+                          isNeg
+                            ? 'text-[#E53935] dark:text-[#FF6B6B]'
+                            : isPos
+                            ? 'text-[#2563EB] dark:text-[#60A5FA]'
+                            : 'text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {isNeg ? '−' : isPos ? '+' : ''}
+                        {fmt(rawAmt)}
+                        {unitStr}
+                      </span>
+                      <span
+                        className={`font-num text-[13px] sm:text-[14px] font-semibold w-[86px] sm:w-28 text-right shrink-0 ${
+                          afterBal === undefined
+                            ? 'text-slate-400'
+                            : afterBal < 0
+                            ? 'text-[#E53935] dark:text-[#FF6B6B]'
+                            : 'text-slate-700 dark:text-slate-200'
+                        }`}
+                      >
+                        {afterBal !== undefined
+                          ? `${fmt(afterBal)}${accUnit}`
+                          : '—'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </>
           )}
         </div>
       </div>
