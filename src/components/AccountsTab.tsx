@@ -949,17 +949,6 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
           <div className="flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-900">
             <button
               type="button"
-              onClick={() => onWhoChange('all')}
-              className={`px-3 h-8 rounded-lg text-[13px] font-semibold transition-colors cursor-pointer ${
-                who === 'all'
-                  ? 'bg-white dark:bg-[#182026] text-slate-900 dark:text-white shadow-xs'
-                  : 'text-slate-500 dark:text-slate-400'
-              }`}
-            >
-              Cả nhà
-            </button>
-            <button
-              type="button"
               onClick={() => onWhoChange('me')}
               className={`px-3 h-8 rounded-lg text-[13px] font-semibold transition-colors cursor-pointer ${
                 who === 'me'
@@ -968,6 +957,17 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
               }`}
             >
               Tôi
+            </button>
+            <button
+              type="button"
+              onClick={() => onWhoChange('all')}
+              className={`px-3 h-8 rounded-lg text-[13px] font-semibold transition-colors cursor-pointer ${
+                who === 'all'
+                  ? 'bg-white dark:bg-[#182026] text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              Cả nhà
             </button>
           </div>
         </div>
