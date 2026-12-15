@@ -363,8 +363,8 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
   return (
     <div className="flex flex-col h-full">
       {/* Compact Sticky Toolbar */}
-      <div className="bg-white dark:bg-[#182026] border-b border-slate-200 dark:border-slate-800 px-2.5 sm:px-4 pt-2 pb-1.5 space-y-1.5">
-        <div className="flex items-center justify-between gap-1.5">
+      <div className="bg-white dark:bg-[#182026] border-b border-slate-200 dark:border-slate-800 px-2 sm:px-4 pt-2 pb-1.5 space-y-1.5">
+        <div className="flex items-center justify-between gap-1 sm:gap-1.5">
           {/* Level 1 Filter: Month Stepper + Quick Picker + "Tất cả" */}
           <div className="flex items-center gap-0.5 sm:gap-1 min-w-0">
             <button
@@ -375,7 +375,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                 setMonthPickerOpen(false);
               }}
               aria-label="Tháng trước"
-              className="w-7 sm:w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+              className="w-6 sm:w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
             >
               <ChevronLeft className="w-4 h-4 sm:w-5 sm:h-5" />
             </button>
@@ -390,7 +390,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                 setMonthPickerOpen((v) => !v);
                 setFilterOpen(false);
               }}
-              className={`h-8 px-1.5 sm:px-2 rounded-lg text-[14px] sm:text-[15px] font-bold tabular-nums whitespace-nowrap flex items-center gap-0.5 transition-colors cursor-pointer shrink-0 ${
+              className={`h-8 px-1 sm:px-2 rounded-lg text-[13px] sm:text-[15px] font-bold tabular-nums whitespace-nowrap flex items-center gap-0.5 transition-colors cursor-pointer shrink-0 ${
                 monthPickerOpen
                   ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
                   : allMonths
@@ -402,7 +402,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                 T{mNum}/{yNum}
               </span>
               <ChevronDown
-                className={`w-3.5 h-3.5 opacity-60 transition-transform ${
+                className={`w-3 h-3 sm:w-3.5 sm:h-3.5 opacity-60 transition-transform ${
                   monthPickerOpen ? 'rotate-180' : ''
                 }`}
               />
@@ -415,7 +415,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                 setMonthPickerOpen(false);
               }}
               aria-label="Tháng sau"
-              className="w-7 sm:w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+              className="w-6 sm:w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
             >
               <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5" />
             </button>
@@ -425,7 +425,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                 setAllMonths((v) => !v);
                 setMonthPickerOpen(false);
               }}
-              className={`h-8 px-2 sm:px-2.5 ml-0.5 rounded-lg text-[12px] sm:text-[12.5px] font-semibold whitespace-nowrap border transition-colors cursor-pointer shrink-0 ${
+              className={`h-7 sm:h-8 px-1.5 sm:px-2.5 ml-0.5 rounded-lg text-[11.5px] sm:text-[12.5px] font-semibold whitespace-nowrap border transition-colors cursor-pointer shrink-0 ${
                 allMonths
                   ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
                   : 'bg-slate-50 dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -435,13 +435,13 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             {/* Scope Toggle: Tôi | Cả nhà */}
             <div className="flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-900">
               <button
                 type="button"
                 onClick={() => onWhoChange('me')}
-                className={`px-2 sm:px-3 h-7 sm:h-8 rounded-lg text-[12.5px] sm:text-[13px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                className={`px-1.5 sm:px-3 h-7 sm:h-8 rounded-lg text-[11.5px] sm:text-[13px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                   who === 'me'
                     ? 'bg-white dark:bg-[#182026] text-slate-900 dark:text-white shadow-xs'
                     : 'text-slate-500 dark:text-slate-400'
@@ -452,7 +452,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
               <button
                 type="button"
                 onClick={() => onWhoChange('all')}
-                className={`px-2 sm:px-3 h-7 sm:h-8 rounded-lg text-[12.5px] sm:text-[13px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                className={`px-1.5 sm:px-3 h-7 sm:h-8 rounded-lg text-[11.5px] sm:text-[13px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                   who === 'all'
                     ? 'bg-white dark:bg-[#182026] text-slate-900 dark:text-white shadow-xs'
                     : 'text-slate-500 dark:text-slate-400'
@@ -469,13 +469,13 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                 setMonthPickerOpen(false);
               }}
               aria-label="Bộ lọc"
-              className={`w-8 h-8 rounded-xl flex items-center justify-center border transition-colors cursor-pointer shrink-0 ${
+              className={`w-7 sm:w-8 h-8 rounded-xl flex items-center justify-center border transition-colors cursor-pointer shrink-0 ${
                 filterOpen || fltDm || fltLoai || search.trim()
                   ? 'border-[#EF5350] text-[#EF5350] bg-rose-50 dark:bg-rose-950/30'
                   : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
               }`}
             >
-              <SlidersHorizontal className="w-4 h-4" />
+              <SlidersHorizontal className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </button>
           </div>
         </div>
