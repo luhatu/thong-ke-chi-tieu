@@ -855,6 +855,7 @@ function AppInner() {
               month={month}
               who={who}
               bcByMonth={bcByMonth}
+              modalOpen={txModalOpen}
               onMonthChange={setMonth}
               onWhoChange={setWho}
               onRequestMonthAssets={loadBcNetForMonth}

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { BcNetData, BootData, QueueItem } from '../types';
 import {
@@ -25,6 +25,7 @@ interface StatsTabProps {
   month: string;
   who: 'me' | 'all';
   bcByMonth: Record<string, BcNetData>;
+  modalOpen?: boolean;
   onMonthChange: (m: string) => void;
   onWhoChange: (w: 'me' | 'all') => void;
   onRequestMonthAssets: (ym: string, cutoffDate: string) => void;
@@ -36,6 +37,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
   month,
   who,
   bcByMonth,
+  modalOpen = false,
   onMonthChange,
   onWhoChange,
   onRequestMonthAssets,
@@ -43,6 +45,33 @@ export const StatsTab: React.FC<StatsTabProps> = ({
   const [kind, setKind] = useState<'chi' | 'thu' | 'taisan'>('chi');
   const [includeAdj, setIncludeAdj] = useState(true);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const swipeStartRef = useRef<{ x: number; y: number; time: number } | null>(
+    null
+  );
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (modalOpen) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      const el = document.activeElement as HTMLElement | null;
+      if (
+        el &&
+        (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) ||
+          el.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        onMonthChange(shiftMonth(month, -1));
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        onMonthChange(shiftMonth(month, 1));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [month, modalOpen, onMonthChange]);
 
   const cutoffDate = useMemo(() => monthEndDate(month), [month]);
 
@@ -306,7 +335,49 @@ export const StatsTab: React.FC<StatsTabProps> = ({
   );
 
   return (
-    <div className="flex flex-col h-full">
+    <div
+      className="flex flex-col h-full"
+      onTouchStart={(e) => {
+        if (e.touches.length !== 1) {
+          swipeStartRef.current = null;
+          return;
+        }
+        const targetEl = e.target as HTMLElement | null;
+        if (
+          targetEl &&
+          ['INPUT', 'TEXTAREA', 'SELECT'].includes(targetEl.tagName)
+        ) {
+          swipeStartRef.current = null;
+          return;
+        }
+        const t = e.touches[0];
+        swipeStartRef.current = {
+          x: t.clientX,
+          y: t.clientY,
+          time: Date.now(),
+        };
+      }}
+      onTouchEnd={(e) => {
+        const start = swipeStartRef.current;
+        swipeStartRef.current = null;
+        if (!start || e.changedTouches.length !== 1) return;
+        const t = e.changedTouches[0];
+        const dx = t.clientX - start.x;
+        const dy = t.clientY - start.y;
+        const dt = Date.now() - start.time;
+        if (
+          dt <= 600 &&
+          Math.abs(dx) >= 50 &&
+          Math.abs(dx) > Math.abs(dy) * 1.5
+        ) {
+          if (dx > 0) {
+            onMonthChange(shiftMonth(month, -1));
+          } else {
+            onMonthChange(shiftMonth(month, 1));
+          }
+        }
+      }}
+    >
       {/* Header */}
       <div className="bg-white dark:bg-[#182026] border-b border-slate-200 dark:border-slate-800 px-3.5 pt-2 pb-2 space-y-1.5">
         <div className="flex items-center justify-between gap-2">

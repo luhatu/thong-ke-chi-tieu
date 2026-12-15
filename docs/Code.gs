@@ -418,11 +418,9 @@ function danhSachChot_(uid) {
 }
 function actBoot_(me) {
   var today = homNay_();
-  var from = congNgay_(today, -400);
   var users = dong_('NguoiDung').map(function (u) { return { id: u.id, ten: u.ten, trang_thai: u.trang_thai }; });
   var cs = danhSachChot_(me.id);
-  cs.forEach(function (c) { if (c.ngay < from) from = c.ngay; });
-  var gd = dong_('SoGiaoDich').filter(function (t) { return t.ngay >= from; }).map(congKhai_);
+  var gd = dong_('SoGiaoDich').map(congKhai_);
   return {
     me: { id: me.id, ten: me.ten },
     users: users,
