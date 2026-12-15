@@ -102,16 +102,49 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
   // Draft values keyed by checkpoint/draft key
   const [draftDates, setDraftDates] = useState<Record<string, string>>({});
   const [draftVals, setDraftVals] = useState<Record<string, string>>({});
+  const [draftSigns, setDraftSigns] = useState<Record<string, '-' | '+'>>({});
   const [addingCp, setAddingCp] = useState(false);
   const [newCpDate, setNewCpDate] = useState(today());
   const [newCpVal, setNewCpVal] = useState('');
+  const [newCpSign, setNewCpSign] = useState<'-' | '+'>('-');
   const [editingCpId, setEditingCpId] = useState<string | null>(null);
   const [editCpDate, setEditCpDate] = useState('');
   const [editCpVal, setEditCpVal] = useState('');
+  const [editCpSign, setEditCpSign] = useState<'-' | '+'>('-');
   const [activeDatePicker, setActiveDatePicker] = useState<
     'draft' | 'newCp' | null
   >(null);
   const [calMonth, setCalMonth] = useState(() => today().slice(0, 7));
+
+  const defaultSignForAcc = (a?: Account | null): '-' | '+' =>
+    a?.phia === 'no' ? '-' : '+';
+
+  const applyTypedSign = (
+    raw: string,
+    setSign: (s: '-' | '+') => void,
+    setVal: (v: string) => void
+  ) => {
+    const trimmedStart = raw.replace(/^\s+/, '');
+    if (trimmedStart.startsWith('-')) {
+      setSign('-');
+      setVal(trimmedStart.slice(1));
+    } else if (trimmedStart.startsWith('+')) {
+      setSign('+');
+      setVal(trimmedStart.slice(1));
+    } else {
+      setVal(raw);
+    }
+  };
+
+  const parseSignedInput = (rawText: string, sign: '-' | '+'): number => {
+    const trimmed = rawText.trim();
+    if (!trimmed) return NaN;
+    const v = numRaw(trimmed);
+    if (!isFinite(v)) return NaN;
+    if (v === 0) return 0;
+    const mag = Math.abs(v);
+    return sign === '-' ? -mag : mag;
+  };
 
   // Receiving account selection for incoming transfers
   const [receiveAccMap, setReceiveAccMap] = useState<Record<string, string>>({});
@@ -141,7 +174,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
         if (kvnd === null) {
           unclosed++;
         } else if (row.phia === 'no') {
-          debts += Math.abs(kvnd);
+          debts += -kvnd;
         } else {
           assets += kvnd;
         }
@@ -150,7 +183,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
       openAccs.forEach((a) => {
         const live = ledger.liveBalanceByAcc[a.id];
         if (!live?.co) unclosed++;
-        else if (a.phia === 'no') debts += Math.abs(live.kvnd);
+        else if (a.phia === 'no') debts += -live.kvnd;
         else assets += live.kvnd;
       });
     }
@@ -293,10 +326,20 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
   const submitQuickDraft = (a: Account, propNat?: number) => {
     const key = a.id;
     const raw = (draftVals[key] ?? '').trim();
-    const val = raw ? numRaw(raw) : propNat !== undefined ? dispNat(a, propNat) : NaN;
-    if (!isFinite(val) || (a.phia === 'no' && val < 0)) return;
+    const sign = draftSigns[key] ?? defaultSignForAcc(a);
+    const val = raw
+      ? parseSignedInput(raw, sign)
+      : propNat !== undefined
+      ? propNat
+      : NaN;
+    if (!isFinite(val)) return;
     const ngay = draftDates[key] || today();
     setDraftVals((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+    setDraftSigns((prev) => {
       const next = { ...prev };
       delete next[key];
       return next;
@@ -315,8 +358,8 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
   const submitNewCheckpoint = (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeAcc) return;
-    const val = numRaw(newCpVal);
-    if (!isFinite(val) || (activeAcc.phia === 'no' && val < 0)) return;
+    const val = parseSignedInput(newCpVal, newCpSign);
+    if (!isFinite(val)) return;
     onSaveCheckpoint(
       {
         id: nid('d'),
@@ -330,6 +373,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
     );
     setAddingCp(false);
     setNewCpVal('');
+    setNewCpSign(defaultSignForAcc(activeAcc));
     setNewCpDate(today());
   };
 
@@ -483,6 +527,8 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
     const live = ledger.liveBalanceByAcc[activeAcc.id];
     const accColorHex = accColor(D, activeAcc);
     const activeDraftDate = draftDates[activeAcc.id] || todayStr;
+    const activeDraftSign =
+      draftSigns[activeAcc.id] ?? defaultSignForAcc(activeAcc);
 
     return (
       <div className="space-y-2.5">
@@ -504,7 +550,13 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
               </div>
               <p className="text-[13px] text-slate-500 dark:text-slate-400 mt-1">
                 Số dư theo sổ của {D.me.ten}:{' '}
-                <strong className="font-num text-slate-900 dark:text-white">
+                <strong
+                  className={`font-num ${
+                    live?.co && live.nat < 0
+                      ? 'text-[#E53935] dark:text-[#FF6B6B]'
+                      : 'text-slate-900 dark:text-white'
+                  }`}
+                >
                   {live?.co
                     ? `${fmt(live.nat)}${activeAcc.tien_te === 'USD' ? '$' : 'k'}`
                     : 'Chưa chốt đầu'}
@@ -517,6 +569,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                 setAddingCp((v) => !v);
                 setNewCpDate(todayStr);
                 setNewCpVal('');
+                setNewCpSign(defaultSignForAcc(activeAcc));
                 setActiveDatePicker(null);
               }}
               className="h-9 px-3 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[13px] font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer"
@@ -543,7 +596,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                     setCalMonth(activeDraftDate.slice(0, 7));
                     setActiveDatePicker((p) => (p === 'draft' ? null : 'draft'));
                   }}
-                  className={`h-9 px-2.5 rounded-xl border flex items-center gap-1 text-[13px] font-semibold shrink-0 whitespace-nowrap cursor-pointer transition-colors ${
+                  className={`h-9 px-2 rounded-xl border flex items-center gap-1 text-[13px] font-semibold shrink-0 whitespace-nowrap cursor-pointer transition-colors ${
                     activeDatePicker === 'draft'
                       ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
                       : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
@@ -552,25 +605,54 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                   <Calendar className="w-3.5 h-3.5 opacity-75 shrink-0" />
                   <span>{dateShort(activeDraftDate)}</span>
                 </button>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={draftVals[activeAcc.id] ?? ''}
-                  onChange={(e) =>
-                    setDraftVals((prev) => ({
-                      ...prev,
-                      [activeAcc.id]: e.target.value,
-                    }))
-                  }
-                  placeholder={
-                    activeProp
-                      ? `Sổ: ${dispNat(activeAcc, activeProp.nat)}`
-                      : activeAcc.phia === 'no'
-                      ? 'Số nợ dương'
-                      : 'Số dư thực tế'
-                  }
-                  className="font-num flex-1 min-w-0 w-full h-9 px-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm text-right text-slate-900 dark:text-white focus:outline-none focus:border-[#EF5350]"
-                />
+                <div className="flex items-center flex-1 min-w-0 h-9 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 focus-within:border-[#EF5350] overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDraftSigns((prev) => ({
+                        ...prev,
+                        [activeAcc.id]: activeDraftSign === '-' ? '+' : '-',
+                      }))
+                    }
+                    aria-label="Đổi dấu âm / dương"
+                    title="Bấm để đổi dấu − / +"
+                    className={`w-9 h-full border-r border-slate-200 dark:border-slate-700 flex items-center justify-center text-base font-extrabold shrink-0 cursor-pointer transition-colors ${
+                      activeDraftSign === '-'
+                        ? 'bg-rose-50 dark:bg-rose-950/40 text-[#E53935] dark:text-[#FF6B6B]'
+                        : 'bg-blue-50 dark:bg-blue-950/40 text-[#2563EB] dark:text-[#60A5FA]'
+                    }`}
+                  >
+                    {activeDraftSign === '-' ? '−' : '+'}
+                  </button>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={draftVals[activeAcc.id] ?? ''}
+                    onChange={(e) =>
+                      applyTypedSign(
+                        e.target.value,
+                        (s) =>
+                          setDraftSigns((prev) => ({
+                            ...prev,
+                            [activeAcc.id]: s,
+                          })),
+                        (v) =>
+                          setDraftVals((prev) => ({
+                            ...prev,
+                            [activeAcc.id]: v,
+                          }))
+                      )
+                    }
+                    placeholder={
+                      activeProp
+                        ? `Sổ: ${fmt(activeProp.nat)}`
+                        : activeDraftSign === '-'
+                        ? 'Số tiền đang nợ...'
+                        : 'Số dư thực tế...'
+                    }
+                    className="font-num flex-1 min-w-0 w-full h-full px-2.5 bg-transparent text-sm text-right text-slate-900 dark:text-white focus:outline-none"
+                  />
+                </div>
                 <button
                   type="button"
                   onClick={() => {
@@ -609,7 +691,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                     setCalMonth(newCpDate.slice(0, 7));
                     setActiveDatePicker((p) => (p === 'newCp' ? null : 'newCp'));
                   }}
-                  className={`h-9 px-2.5 rounded-xl border flex items-center gap-1 text-[13px] font-semibold shrink-0 whitespace-nowrap cursor-pointer transition-colors ${
+                  className={`h-9 px-2 rounded-xl border flex items-center gap-1 text-[13px] font-semibold shrink-0 whitespace-nowrap cursor-pointer transition-colors ${
                     activeDatePicker === 'newCp'
                       ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
                       : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
@@ -618,19 +700,38 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                   <Calendar className="w-3.5 h-3.5 opacity-75 shrink-0" />
                   <span>{dateShort(newCpDate)}</span>
                 </button>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  autoFocus
-                  value={newCpVal}
-                  onChange={(e) => setNewCpVal(e.target.value)}
-                  placeholder={
-                    activeAcc.phia === 'no'
-                      ? 'Số nợ dương...'
-                      : 'Số dư thực tế...'
-                  }
-                  className="font-num flex-1 min-w-0 w-full h-9 px-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm text-right text-slate-900 dark:text-white focus:outline-none focus:border-[#EF5350]"
-                />
+                <div className="flex items-center flex-1 min-w-0 h-9 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 focus-within:border-[#EF5350] overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setNewCpSign((s) => (s === '-' ? '+' : '-'))
+                    }
+                    aria-label="Đổi dấu âm / dương"
+                    title="Bấm để đổi dấu − / +"
+                    className={`w-9 h-full border-r border-slate-200 dark:border-slate-700 flex items-center justify-center text-base font-extrabold shrink-0 cursor-pointer transition-colors ${
+                      newCpSign === '-'
+                        ? 'bg-rose-50 dark:bg-rose-950/40 text-[#E53935] dark:text-[#FF6B6B]'
+                        : 'bg-blue-50 dark:bg-blue-950/40 text-[#2563EB] dark:text-[#60A5FA]'
+                    }`}
+                  >
+                    {newCpSign === '-' ? '−' : '+'}
+                  </button>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    autoFocus
+                    value={newCpVal}
+                    onChange={(e) =>
+                      applyTypedSign(e.target.value, setNewCpSign, setNewCpVal)
+                    }
+                    placeholder={
+                      newCpSign === '-'
+                        ? 'Số tiền đang nợ...'
+                        : 'Số dư thực tế...'
+                    }
+                    className="font-num flex-1 min-w-0 w-full h-full px-2.5 bg-transparent text-sm text-right text-slate-900 dark:text-white focus:outline-none"
+                  />
+                </div>
                 <button
                   type="submit"
                   className="h-9 px-3 rounded-xl bg-[#EF5350] text-white text-[13px] font-semibold shrink-0 cursor-pointer"
@@ -690,17 +791,40 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                           onChange={(e) => setEditCpDate(e.target.value)}
                           className="h-8 px-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[13px] shrink-0"
                         />
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          value={editCpVal}
-                          onChange={(e) => setEditCpVal(e.target.value)}
-                          className="font-num flex-1 min-w-[90px] w-full h-8 px-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm text-right"
-                        />
+                        <div className="flex items-center flex-1 min-w-[120px] h-8 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 focus-within:border-[#EF5350] overflow-hidden">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditCpSign((s) => (s === '-' ? '+' : '-'))
+                            }
+                            aria-label="Đổi dấu âm / dương"
+                            title="Bấm để đổi dấu − / +"
+                            className={`w-8 h-full border-r border-slate-200 dark:border-slate-700 flex items-center justify-center text-sm font-extrabold shrink-0 cursor-pointer transition-colors ${
+                              editCpSign === '-'
+                                ? 'bg-rose-50 dark:bg-rose-950/40 text-[#E53935] dark:text-[#FF6B6B]'
+                                : 'bg-blue-50 dark:bg-blue-950/40 text-[#2563EB] dark:text-[#60A5FA]'
+                            }`}
+                          >
+                            {editCpSign === '-' ? '−' : '+'}
+                          </button>
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={editCpVal}
+                            onChange={(e) =>
+                              applyTypedSign(
+                                e.target.value,
+                                setEditCpSign,
+                                setEditCpVal
+                              )
+                            }
+                            className="font-num flex-1 min-w-0 w-full h-full px-2 bg-transparent text-sm text-right focus:outline-none"
+                          />
+                        </div>
                         <button
                           type="button"
                           onClick={() => {
-                            const v = numRaw(editCpVal);
+                            const v = parseSignedInput(editCpVal, editCpSign);
                             if (isFinite(v)) {
                               onSaveCheckpoint({
                                 id: r.cp.id,
@@ -730,14 +854,27 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                           onClick={() => {
                             setEditingCpId(r.cp.id);
                             setEditCpDate(r.cp.ngay);
-                            setEditCpVal(String(dispVal));
+                            setEditCpSign(
+                              dispVal < 0
+                                ? '-'
+                                : dispVal > 0
+                                ? '+'
+                                : defaultSignForAcc(activeAcc)
+                            );
+                            setEditCpVal(String(Math.abs(dispVal)));
                           }}
                           className="flex items-center gap-3 text-left min-w-0 flex-1 cursor-pointer"
                         >
                           <span className="text-[13px] font-medium text-slate-500 w-12 shrink-0 tabular-nums">
                             {dateShort(r.cp.ngay)}
                           </span>
-                          <span className="font-num text-[15px] font-bold text-slate-900 dark:text-white">
+                          <span
+                            className={`font-num text-[15px] font-bold ${
+                              dispVal < 0
+                                ? 'text-[#E53935] dark:text-[#FF6B6B]'
+                                : 'text-slate-900 dark:text-white'
+                            }`}
+                          >
                             {fmt(dispVal)}
                             {activeAcc.tien_te === 'USD' ? '$' : 'k'}
                           </span>
@@ -1610,6 +1747,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                             onClick={() => {
                               setSelectedAccId(a.id);
                               setAddingCp(false);
+                              setNewCpSign(defaultSignForAcc(a));
                               setEditingCpId(null);
                               setActiveDatePicker(null);
                               setMobileDetailOpen(true);

@@ -1245,8 +1245,7 @@ function ghiChot_(me, p, vt) {
   var a = taiKhoanCuaToi_(me, p.tai_khoan_id);
   var ngay = kiemTraNgay_(p.ngay);
   var nhap = so_(p.so_du, 'số dư');
-  if (daNo_(a) && nhap < 0) throw loiHopLe_('Số nợ nhập số dương.');
-  var nat = lamTronTheoTien_(a, (daNo_(a) ? -1 : 1) * nhap), rate = 1;
+  var nat = lamTronTheoTien_(a, nhap), rate = 1;
   if (a.tien_te === 'USD') { try { rate = tyGiaUsd_(); } catch (e) { rate = 1; } }
   var now = bayGio_();
   var ct = { tai_khoan_id: a.id, so_du_ky_vong: 0, so_du_thuc_te: r1_(nat * rate), so_nguyen_te: nat, ty_gia: rate, chenh_lech: 0 };

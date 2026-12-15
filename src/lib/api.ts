@@ -675,9 +675,7 @@ export function demoExecute(
   } else if (action === 'cs.set') {
     const acc = next.tk.find((a) => a.id === p.tai_khoan_id);
     if (acc) {
-      const nat =
-        (acc.phia === 'no' ? -1 : 1) *
-        (acc.tien_te === 'USD' ? r2(p.so_du) : r1(p.so_du));
+      const nat = acc.tien_te === 'USD' ? r2(p.so_du) : r1(p.so_du);
       const existing = next.cs.find((c) => c.id === p.id);
       pt.cs = [
         {

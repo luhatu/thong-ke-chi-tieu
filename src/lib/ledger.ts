@@ -176,8 +176,7 @@ export function viewGd(D: BootData, q: QueueItem[]): Transaction[] {
 export const rnd = (a: Account, n: number) =>
   a.tien_te === 'USD' ? r2(n) : r1(n);
 
-export const dispNat = (a: Account, nat: number) =>
-  a.phia === 'no' ? -nat : nat;
+export const dispNat = (_a: Account, nat: number) => nat;
 
 export function inRange(t: Transaction, cp: Checkpoint): boolean {
   return (
@@ -222,7 +221,7 @@ export function viewCs(D: BootData, q: QueueItem[]): Checkpoint[] {
         tai_khoan_id: p.tai_khoan_id,
         ngay: p.ngay,
         chot_luc: m.get(p.id)?.chot_luc || new Date(it.t).toISOString(),
-        so_nguyen_te: rnd(a, (a.phia === 'no' ? -1 : 1) * p.so_du),
+        so_nguyen_te: rnd(a, p.so_du),
         ty_gia: a.tien_te === 'USD' ? usdRate(D) || 1 : 1,
         _p: true,
       });
