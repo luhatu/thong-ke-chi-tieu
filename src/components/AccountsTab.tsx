@@ -940,7 +940,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
   return (
     <div className="flex flex-col h-full">
       {/* Header */}
-      <div className="bg-white dark:bg-[#182026] border-b border-slate-200 dark:border-slate-800 px-4 py-3 flex items-center justify-between gap-2">
+      <div className="bg-white dark:bg-[#182026] border-b border-slate-200 dark:border-slate-800 px-3.5 py-2 flex items-center justify-between gap-2">
         <h1 className="text-base font-bold text-slate-900 dark:text-white">
           Tài sản & Đối soát
         </h1>
@@ -975,35 +975,35 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
 
       {/* Money Manager 3-Column Net Worth Summary */}
       <div className="grid grid-cols-3 bg-white dark:bg-[#182026] border-b border-slate-200 dark:border-slate-800 divide-x divide-slate-100 dark:divide-slate-800">
-        <div className="py-2 px-3 text-center">
-          <div className="text-[13px] text-slate-500 dark:text-slate-400">
+        <div className="py-1.5 px-2.5 text-center">
+          <div className="text-[12.5px] text-slate-500 dark:text-slate-400 leading-tight">
             Tài sản
           </div>
-          <div className="font-num text-[15px] font-bold text-[#2563EB] dark:text-[#60A5FA] truncate">
+          <div className="font-num text-[15px] font-bold text-[#2563EB] dark:text-[#60A5FA] truncate leading-tight mt-0.5">
             {fmt(netSummary.assets)}k
           </div>
         </div>
-        <div className="py-2 px-3 text-center">
-          <div className="text-[13px] text-slate-500 dark:text-slate-400">
+        <div className="py-1.5 px-2.5 text-center">
+          <div className="text-[12.5px] text-slate-500 dark:text-slate-400 leading-tight">
             Nợ
           </div>
-          <div className="font-num text-[15px] font-bold text-[#E53935] dark:text-[#FF6B6B] truncate">
+          <div className="font-num text-[15px] font-bold text-[#E53935] dark:text-[#FF6B6B] truncate leading-tight mt-0.5">
             {fmt(netSummary.debts)}k
           </div>
         </div>
-        <div className="py-2 px-3 text-center">
-          <div className="text-[13px] text-slate-500 dark:text-slate-400">
+        <div className="py-1.5 px-2.5 text-center">
+          <div className="text-[12.5px] text-slate-500 dark:text-slate-400 leading-tight">
             Tổng ròng
           </div>
-          <div className="font-num text-[15px] font-bold text-slate-900 dark:text-white truncate">
+          <div className="font-num text-[15px] font-bold text-slate-900 dark:text-white truncate leading-tight mt-0.5">
             {fmt(netSummary.net)}k
           </div>
         </div>
       </div>
 
       {/* Scrollable Body */}
-      <div className="flex-1 overflow-y-auto overflow-x-hidden p-2.5 sm:p-4 pb-24 lg:pb-8">
-        <div className="max-w-5xl mx-auto space-y-2.5">
+      <div className="flex-1 overflow-y-auto overflow-x-hidden p-2 sm:p-3.5 pb-24 lg:pb-8">
+        <div className="max-w-5xl mx-auto space-y-2">
           {/* Family Transfer & Thu/Chi Notifications */}
           {pendingAlerts.length > 0 && (
             <div className="bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 rounded-2xl p-3 space-y-2">
@@ -1565,9 +1565,9 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
           )}
 
           {/* Responsive 2-column Split on Desktop: Left = Account Groups, Right = Account Detail & Checkpoints */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-start">
             {/* Accounts List */}
-            <div className="lg:col-span-5 space-y-2">
+            <div className="lg:col-span-5 space-y-1.5">
               {mainsTk(D).map((main) => {
                 const kids = D.tk
                   .filter(
@@ -1582,7 +1582,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                     key={main.id}
                     className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden"
                   >
-                    <div className="px-3.5 py-1.5 bg-slate-50/80 dark:bg-slate-900/50 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                    <div className="px-3 py-1 bg-slate-50/80 dark:bg-slate-900/50 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
                       <div className="flex items-center gap-2">
                         <span
                           className="w-2.5 h-2.5 rounded-full"
@@ -1592,7 +1592,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                           {main.ten}
                         </span>
                       </div>
-                      <span className="text-[13px] text-slate-400">
+                      <span className="text-[12.5px] text-slate-400">
                         {typeMeta.label}
                       </span>
                     </div>
@@ -1614,29 +1614,29 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                               setActiveDatePicker(null);
                               setMobileDetailOpen(true);
                             }}
-                            className={`w-full px-3.5 py-2 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+                            className={`w-full px-3 py-1.5 flex items-center justify-between gap-2.5 text-left transition-colors cursor-pointer ${
                               isSelected
                                 ? 'lg:bg-slate-50 lg:dark:bg-slate-800/60'
                                 : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
                             }`}
                           >
                             <div className="min-w-0">
-                              <div className="text-[15px] font-semibold text-slate-900 dark:text-white truncate">
+                              <div className="text-[14.5px] font-semibold text-slate-900 dark:text-white truncate leading-tight">
                                 {a.ten}
                                 {a.tien_te === 'USD' ? ' (USD)' : ''}
                               </div>
-                              <div className={`text-[13px] font-medium mt-0.5 ${badge.cls}`}>
+                              <div className={`text-[12.5px] font-medium leading-tight mt-0.5 ${badge.cls}`}>
                                 {badge.text}
                               </div>
                             </div>
 
-                            <div className="flex items-center gap-2 shrink-0">
-                              <div className="text-right">
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <div className="text-right leading-tight space-y-0.5">
                                 {balances.length ? (
                                   balances.map(({ user, nat }) => (
                                     <div
                                       key={user.id}
-                                      className="text-[13px] text-slate-500 dark:text-slate-400"
+                                      className="text-[12.5px] text-slate-500 dark:text-slate-400"
                                     >
                                       {`${user.ten}: `}
                                       <span
@@ -1652,7 +1652,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                                     </div>
                                   ))
                                 ) : (
-                                  <span className="text-[13px] text-slate-400">—</span>
+                                  <span className="text-[12.5px] text-slate-400">—</span>
                                 )}
                               </div>
                               <ChevronRight className="w-4 h-4 text-slate-300 dark:text-slate-600" />

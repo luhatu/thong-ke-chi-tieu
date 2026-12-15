@@ -1071,7 +1071,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   return (
     <div className="flex flex-col h-full">
       {/* Header + Sub-tabs */}
-      <div className="bg-white dark:bg-[#182026] border-b border-slate-200 dark:border-slate-800 px-3 sm:px-4 pt-2.5 pb-2 space-y-2">
+      <div className="bg-white dark:bg-[#182026] border-b border-slate-200 dark:border-slate-800 px-3 sm:px-4 pt-2 pb-1.5 space-y-1.5">
         <div className="flex items-center justify-between">
           <h1 className="text-base font-bold text-slate-900 dark:text-white">
             Cài đặt & Danh mục
@@ -1110,16 +1110,16 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
       </div>
 
       {/* Body */}
-      <div className="flex-1 overflow-y-auto overflow-x-hidden p-2.5 sm:p-4 pb-24 lg:pb-8">
+      <div className="flex-1 overflow-y-auto overflow-x-hidden p-2 sm:p-3.5 pb-24 lg:pb-8">
         <div className="max-w-3xl mx-auto">
           {section === 'tk' && renderTreeSection('tk', 'chi')}
           {section === 'chi' && renderTreeSection('dm', 'chi')}
           {section === 'thu' && renderTreeSection('dm', 'thu')}
 
           {section === 'kh' && (
-            <div className="space-y-2.5">
+            <div className="space-y-2">
               {/* Profile & USD Rate */}
-              <div className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 p-3 space-y-3">
+              <div className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 p-2.5 sm:p-3 space-y-2">
                 <h2 className="text-[15px] font-bold text-slate-900 dark:text-white">
                   Cá nhân & Tỷ giá
                 </h2>
@@ -1177,7 +1177,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               </div>
 
               {/* Theme Switcher */}
-              <div className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 p-3 space-y-2.5">
+              <div className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 p-2.5 sm:p-3 space-y-2">
                 <h2 className="text-[15px] font-bold text-slate-900 dark:text-white">
                   Giao diện hiển thị
                 </h2>
@@ -1207,7 +1207,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               </div>
 
               {/* Secret Link & Sync */}
-              <div className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 p-3 space-y-2.5">
+              <div className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 p-2.5 sm:p-3 space-y-2">
                 <h2 className="text-[15px] font-bold text-slate-900 dark:text-white">
                   Link riêng & Đồng bộ
                 </h2>

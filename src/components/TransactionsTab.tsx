@@ -21,6 +21,7 @@ import {
   accById,
   accColor,
   accFullName,
+  accName,
   accountRunningBalances,
   byTT,
   catColor,
@@ -210,7 +211,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
     const den = accById(D, t.tai_khoan_den_id);
     const cn = t.chuyen_id ? D.cn.find((c) => c.id === t.chuyen_id) : undefined;
     const unit = acc?.tien_te === 'USD' ? '$' : 'k';
-    const accLabel = accFullName(D, acc);
+    const accLabel = accName(D, acc);
     const userTag = uname(D, t.nguoi_id);
     const isUnresolvedSync =
       cn?.trang_thai === 'cho_xac_nhan' ||
@@ -258,7 +259,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
       amountStr = '+' + amountStr;
       amountClass = 'text-[#2563EB] dark:text-[#60A5FA]';
     } else if (t.loai === 'chuyen') {
-      title = `${accLabel} → ${accFullName(D, den)}`;
+      title = `${accLabel} → ${accName(D, den)}`;
       subtitleParts = ['Chuyển khoản', userTag, t.ghi_chu, t._p ? 'chờ gửi' : ''];
       const outAmtStr = fmt(t.so_tien_nguyen_te) + unit;
       const inUnit = den?.tien_te === 'USD' ? '$' : 'k';
@@ -341,7 +342,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
   return (
     <div className="flex flex-col h-full">
       {/* Compact Sticky Toolbar */}
-      <div className="bg-white dark:bg-[#182026] border-b border-slate-200 dark:border-slate-800 px-3 sm:px-4 pt-2.5 pb-2 space-y-2">
+      <div className="bg-white dark:bg-[#182026] border-b border-slate-200 dark:border-slate-800 px-3 sm:px-4 pt-2 pb-1.5 space-y-1.5">
         <div className="flex items-center justify-between gap-2">
           {/* Month Stepper */}
           <div className="flex items-center gap-1">
@@ -409,7 +410,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
         </div>
 
         {/* Account Filter Bar (replaces Calendar tab & count) */}
-        <div className="flex items-center gap-2 border-t border-slate-100 dark:border-slate-800/80 pt-2">
+        <div className="flex items-center gap-2 border-t border-slate-100 dark:border-slate-800/80 pt-1.5">
           <select
             value={fltAcc}
             onChange={(e) => setFltAcc(e.target.value)}
@@ -486,29 +487,29 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
 
       {/* Money Manager 3-Column Summary Strip: Vào | Ra | Chênh lệch */}
       <div className="grid grid-cols-3 bg-white dark:bg-[#182026] border-b border-slate-200 dark:border-slate-800 divide-x divide-slate-100 dark:divide-slate-800">
-        <div className="py-2 px-3 text-center">
-          <div className="text-[13px] text-slate-500 dark:text-slate-400">
+        <div className="py-1.5 px-2.5 text-center">
+          <div className="text-[12.5px] text-slate-500 dark:text-slate-400 leading-tight">
             Vào
           </div>
-          <div className="font-num text-[15px] font-bold text-[#2563EB] dark:text-[#60A5FA] truncate">
+          <div className="font-num text-[15px] font-bold text-[#2563EB] dark:text-[#60A5FA] truncate leading-tight mt-0.5">
             {fmt(summary.vao)}
             {summaryUnit}
           </div>
         </div>
-        <div className="py-2 px-3 text-center">
-          <div className="text-[13px] text-slate-500 dark:text-slate-400">
+        <div className="py-1.5 px-2.5 text-center">
+          <div className="text-[12.5px] text-slate-500 dark:text-slate-400 leading-tight">
             Ra
           </div>
-          <div className="font-num text-[15px] font-bold text-[#E53935] dark:text-[#FF6B6B] truncate">
+          <div className="font-num text-[15px] font-bold text-[#E53935] dark:text-[#FF6B6B] truncate leading-tight mt-0.5">
             {fmt(summary.ra)}
             {summaryUnit}
           </div>
         </div>
-        <div className="py-2 px-3 text-center">
-          <div className="text-[13px] text-slate-500 dark:text-slate-400">
+        <div className="py-1.5 px-2.5 text-center">
+          <div className="text-[12.5px] text-slate-500 dark:text-slate-400 leading-tight">
             Chênh lệch
           </div>
-          <div className="font-num text-[15px] font-bold text-slate-900 dark:text-white truncate">
+          <div className="font-num text-[15px] font-bold text-slate-900 dark:text-white truncate leading-tight mt-0.5">
             {(summary.net > 0 ? '+' : summary.net < 0 ? '−' : '') +
               fmt(Math.abs(summary.net))}
             {summaryUnit}
@@ -518,7 +519,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
 
       {/* Scrollable Body */}
       <div className="flex-1 overflow-y-auto overflow-x-hidden pb-24 lg:pb-8">
-        <div className="max-w-3xl mx-auto p-2 sm:p-3 space-y-2">
+        <div className="max-w-3xl mx-auto p-2 sm:p-2.5 space-y-1.5">
           {pendingCnCount > 0 && onGoAccounts && (
             <button
               type="button"
@@ -552,7 +553,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                 className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden"
               >
                 {/* Day Header */}
-                <div className="flex items-center justify-between px-3.5 py-1.5 bg-slate-50/80 dark:bg-slate-900/50 border-b border-slate-100 dark:border-slate-800">
+                <div className="flex items-center justify-between px-3 py-1 bg-slate-50/80 dark:bg-slate-900/50 border-b border-slate-100 dark:border-slate-800">
                   <span className="text-[13px] font-bold text-slate-700 dark:text-slate-200">
                     {dayLabel(group.ngay)}
                   </span>
@@ -585,7 +586,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                         key={t.id}
                         type="button"
                         onClick={() => onSelectTx(t)}
-                        className="w-full px-3.5 py-2 flex items-center gap-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors text-left cursor-pointer"
+                        className="w-full px-3 py-1.5 flex items-center gap-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors text-left cursor-pointer"
                       >
                         <div
                           className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 text-white text-[13px] font-bold"
@@ -598,22 +599,22 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                           )}
                         </div>
                         <div className="flex-1 min-w-0">
-                          <div className="text-[15px] font-semibold text-slate-900 dark:text-white truncate leading-snug">
+                          <div className="text-[15px] font-semibold text-slate-900 dark:text-white truncate leading-tight">
                             {d.title}
                           </div>
                           {d.subtitle && (
-                            <div className="text-[13px] text-slate-500 dark:text-slate-400 truncate">
+                            <div className="text-[12.5px] text-slate-500 dark:text-slate-400 truncate leading-tight mt-0.5">
                               {d.subtitle}
                             </div>
                           )}
                         </div>
-                        <div className="text-right shrink-0">
+                        <div className="text-right shrink-0 leading-tight">
                           {d.transferOutStr ? (
                             <div className="font-num leading-tight">
                               <div className="text-[14px] font-bold text-[#E53935] dark:text-[#FF6B6B]">
                                 {d.transferOutStr}
                               </div>
-                              <div className="text-[13px] font-semibold text-[#2563EB] dark:text-[#60A5FA]">
+                              <div className="text-[12.5px] font-semibold text-[#2563EB] dark:text-[#60A5FA]">
                                 {d.transferInStr}
                               </div>
                             </div>
