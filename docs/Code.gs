@@ -247,6 +247,35 @@ function taiKhoanMo_() {
   });
   return out;
 }
+function taiKhoanMacDinhCua_(uid, chiVnd) {
+  var open = taiKhoanMo_();
+  for (var i = 0; i < open.length; i++) {
+    if (open[i].phia === 'tai_san' && open[i].tien_te === 'VND') return open[i];
+  }
+  for (var j = 0; j < open.length; j++) {
+    if (open[j].tien_te === 'VND') return open[j];
+  }
+  return (!chiVnd && open.length) ? open[0] : null;
+}
+function danhMucMacDinh_(loai) {
+  var all = dong_('DanhMuc');
+  var tops = sapTheoThuTu_(all.filter(function (d) { return d.loai === loai && !d.parent_id && !d.an && !d.he_thong; }));
+  for (var i = 0; i < tops.length; i++) {
+    var subs = sapTheoThuTu_(all.filter(function (d) { return d.loai === loai && d.parent_id === tops[i].id && !d.an && !d.he_thong; }));
+    if (subs.length) return subs[0];
+    return tops[i];
+  }
+  var any = sapTheoThuTu_(all.filter(function (d) { return d.loai === loai && !d.an && !d.he_thong; }));
+  if (any.length) return any[0];
+  var sys = all.filter(function (d) { return d.loai === loai; });
+  return sys.length ? sys[0] : null;
+}
+function quyDoiVeTk_(acc, kvnd, ngay) {
+  if (!acc || acc.tien_te !== 'USD') return r1_(kvnd);
+  var rate = 1;
+  try { rate = tyGiaUsd_(ngay); } catch (e) { rate = 1; }
+  return rate > 0 ? r2_(kvnd / rate) : r2_(kvnd);
+}
 function tyGiaUsd_(ngayGioiHan) {
   var rows = dong_('TyGia'), best = null, earliest = null;
   for (var i = 0; i < rows.length; i++) {
@@ -494,64 +523,64 @@ function dungGiaoDich_(me, inp, cu) {
 function partnerCuaCn_(cn, uid) {
   return cn.tu_nguoi_id === uid ? cn.den_nguoi_id : cn.tu_nguoi_id;
 }
-function benKiaCoTxOk_(cnId, otherId) {
-  return dong_('SoGiaoDich').some(function (x) {
+function cacTxBenKia_(cnId, otherId) {
+  return dong_('SoGiaoDich').filter(function (x) {
     return x.chuyen_id === cnId && x.nguoi_id === otherId && x.trang_thai === 'ok';
   });
+}
+function benKiaCoTxOk_(cnId, otherId) {
+  return cacTxBenKia_(cnId, otherId).length > 0;
 }
 
 function dongBoCnKhiSuaTx_(me, t, o, vt, doiTacId) {
   var now = bayGio_();
   var cn = t.chuyen_id ? tim_('ChuyenNoiBo', t.chuyen_id) : null;
+  var changedShared = (o.ngay !== t.ngay) || !bang_(o.so_tien_kvnd, t.so_tien_kvnd) || (o.ghi_chu !== t.ghi_chu);
   if (cn) {
     var isTc = (cn.ly_do || '').indexOf('thu_chi|') === 0 || cn.id.indexOf('tc_') === 0;
-    if (isTc) {
-      if (doiTacId === '') {
-        // Bỏ liên kết người kia
-        var other = partnerCuaCn_(cn, me.id);
-        var hasOther = benKiaCoTxOk_(cn.id, other);
-        suaDong_('ChuyenNoiBo', cn, {
-          trang_thai: hasOther ? 'cho_doi_chieu' : 'da_huy',
-          ly_do: hasOther ? ('xoa|by:' + me.id + '|to:' + other + '|cu:' + t.so_tien_kvnd + '|moi:0|tx:' + t.id) : 'Đã bỏ liên kết',
-          cap_nhat_luc: now
-        });
-        datVaTrang_(vt, 'ChuyenNoiBo', cn);
-        return '';
-      }
-      var oldAmtTc = cn.so_tien_kvnd;
-      var otherTc = partnerCuaCn_(cn, me.id);
-      var patchTc = { ngay: o.ngay, so_tien_kvnd: o.so_tien_kvnd, ghi_chu: o.ghi_chu, cap_nhat_luc: now };
-      if (t.loai === 'chi') patchTc.tu_tai_khoan_id = o.tai_khoan_id;
-      else patchTc.den_tai_khoan_id = o.tai_khoan_id;
-      if (cn.trang_thai === 'da_xac_nhan' || cn.trang_thai === 'cho_doi_chieu') {
-        if (benKiaCoTxOk_(cn.id, otherTc)) {
-          patchTc.trang_thai = 'cho_doi_chieu';
-          patchTc.ly_do = 'sua|by:' + me.id + '|to:' + otherTc + '|cu:' + oldAmtTc + '|moi:' + o.so_tien_kvnd + '|tx:' + t.id;
-        } else {
-          patchTc.trang_thai = 'cho_xac_nhan';
-          patchTc.ly_do = 'thu_chi|by:' + me.id + '|to:' + otherTc + '|loai:' + t.loai + '|tx:' + t.id + '|dm:' + o.danh_muc_id;
-        }
-      } else {
-        patchTc.ly_do = 'thu_chi|by:' + me.id + '|to:' + otherTc + '|loai:' + t.loai + '|tx:' + t.id + '|dm:' + o.danh_muc_id;
-      }
-      suaDong_('ChuyenNoiBo', cn, patchTc);
+    var otherId = partnerCuaCn_(cn, me.id);
+    var partnerTxs = cacTxBenKia_(cn.id, otherId);
+
+    if (isTc && doiTacId === '') {
+      // Bỏ liên kết người kia: hủy luôn giao dịch tự động bên kia (nếu có) và báo Đã hiểu
+      partnerTxs.forEach(function (ptTx) {
+        datVaTrang_(vt, 'SoGiaoDich', suaDong_('SoGiaoDich', ptTx, { trang_thai: 'huy' }));
+      });
+      suaDong_('ChuyenNoiBo', cn, {
+        trang_thai: partnerTxs.length ? 'cho_doi_chieu' : 'da_huy',
+        ly_do: partnerTxs.length ? ('info_del|by:' + me.id + '|to:' + otherId + '|cu:' + t.so_tien_kvnd + '|acc:' + partnerTxs[0].tai_khoan_id + '|tx:' + partnerTxs[0].id) : 'Đã bỏ liên kết',
+        cap_nhat_luc: now
+      });
       datVaTrang_(vt, 'ChuyenNoiBo', cn);
-      return cn.id;
+      return '';
     }
 
     var oldAmt = cn.so_tien_kvnd;
-    var otherId = partnerCuaCn_(cn, me.id);
     var patchCn = { ngay: o.ngay, so_tien_kvnd: o.so_tien_kvnd, ghi_chu: o.ghi_chu, cap_nhat_luc: now };
-    if (t.loai === 'chuyen_di') patchCn.tu_tai_khoan_id = o.tai_khoan_id;
-    else if (t.loai === 'chuyen_den') patchCn.den_tai_khoan_id = o.tai_khoan_id;
-    var hasPartnerTx = benKiaCoTxOk_(cn.id, otherId);
-    if (hasPartnerTx && (cn.trang_thai === 'da_xac_nhan' || cn.trang_thai === 'cho_doi_chieu')) {
-      patchCn.trang_thai = 'cho_doi_chieu';
-      patchCn.ly_do = 'sua|by:' + me.id + '|to:' + otherId + '|cu:' + oldAmt + '|moi:' + o.so_tien_kvnd + '|tx:' + t.id;
-    } else if (!hasPartnerTx && cn.trang_thai === 'da_huy') {
+    if (t.loai === 'chuyen_di' || t.loai === 'chi') patchCn.tu_tai_khoan_id = o.tai_khoan_id;
+    else if (t.loai === 'chuyen_den' || t.loai === 'thu') patchCn.den_tai_khoan_id = o.tai_khoan_id;
+
+    if (partnerTxs.length) {
+      if (changedShared) {
+        partnerTxs.forEach(function (ptTx) {
+          var ptAcc = tim_('TaiKhoan', ptTx.tai_khoan_id);
+          datVaTrang_(vt, 'SoGiaoDich', suaDong_('SoGiaoDich', ptTx, {
+            ngay: o.ngay,
+            so_tien_kvnd: o.so_tien_kvnd,
+            so_tien_nguyen_te: quyDoiVeTk_(ptAcc, o.so_tien_kvnd, o.ngay),
+            ghi_chu: o.ghi_chu
+          }));
+        });
+        patchCn.trang_thai = 'cho_doi_chieu';
+        patchCn.ly_do = 'info_edit|by:' + me.id + '|to:' + otherId + '|cu:' + oldAmt + '|moi:' + o.so_tien_kvnd + '|acc:' + partnerTxs[0].tai_khoan_id + '|tx:' + partnerTxs[0].id;
+      }
+    } else if (cn.trang_thai === 'da_huy') {
       patchCn.trang_thai = 'cho_xac_nhan';
-      patchCn.ly_do = '';
+      patchCn.ly_do = isTc ? ('thu_chi|by:' + me.id + '|to:' + otherId + '|loai:' + t.loai + '|tx:' + t.id + '|dm:' + o.danh_muc_id) : '';
+    } else if (cn.trang_thai === 'cho_xac_nhan' && isTc) {
+      patchCn.ly_do = 'thu_chi|by:' + me.id + '|to:' + otherId + '|loai:' + t.loai + '|tx:' + t.id + '|dm:' + o.danh_muc_id;
     }
+
     suaDong_('ChuyenNoiBo', cn, patchCn);
     datVaTrang_(vt, 'ChuyenNoiBo', cn);
     return cn.id;
@@ -562,16 +591,38 @@ function dongBoCnKhiSuaTx_(me, t, o, vt, doiTacId) {
     if (partner && partner.trang_thai === 'hoat_dong' && partner.id !== me.id) {
       var cnId = 'tc_' + t.id;
       var existCn = tim_('ChuyenNoiBo', cnId);
+      var bLoai = t.loai === 'chi' ? 'thu' : 'chi';
+      var bAcc = taiKhoanMacDinhCua_(partner.id, false);
+      var bDm = danhMucMacDinh_(bLoai);
+      var bTxId = t.id + '-p';
+      var existBTx = tim_('SoGiaoDich', bTxId);
+      if (bAcc && bDm) {
+        var bNat = quyDoiVeTk_(bAcc, o.so_tien_kvnd, o.ngay);
+        if (existBTx) {
+          datVaTrang_(vt, 'SoGiaoDich', suaDong_('SoGiaoDich', existBTx, {
+            ngay: o.ngay, nguoi_id: partner.id, loai: bLoai, tai_khoan_id: bAcc.id, danh_muc_id: bDm.id,
+            so_tien_kvnd: o.so_tien_kvnd, so_tien_nguyen_te: bNat, ghi_chu: o.ghi_chu, chuyen_id: cnId, trang_thai: 'ok'
+          }));
+        } else {
+          datVaTrang_(vt, 'SoGiaoDich', themDong_('SoGiaoDich', {
+            id: bTxId, ngay: o.ngay, nguoi_id: partner.id, loai: bLoai, tai_khoan_id: bAcc.id, tai_khoan_den_id: '', danh_muc_id: bDm.id,
+            so_tien_kvnd: o.so_tien_kvnd, so_tien_nguyen_te: bNat, so_tien_den: null, ghi_chu: o.ghi_chu, chuyen_id: cnId,
+            doi_soat_id: '', la_dieu_chinh: 0, trang_thai: 'ok', tao_luc: now, tao_boi: me.id
+          }));
+        }
+      }
       var newCn = {
         id: cnId,
         ngay: o.ngay,
         tu_nguoi_id: t.loai === 'chi' ? me.id : partner.id,
-        tu_tai_khoan_id: t.loai === 'chi' ? o.tai_khoan_id : '',
+        tu_tai_khoan_id: t.loai === 'chi' ? o.tai_khoan_id : (bAcc ? bAcc.id : ''),
         den_nguoi_id: t.loai === 'thu' ? me.id : partner.id,
-        den_tai_khoan_id: t.loai === 'thu' ? o.tai_khoan_id : '',
+        den_tai_khoan_id: t.loai === 'thu' ? o.tai_khoan_id : (bAcc ? bAcc.id : ''),
         so_tien_kvnd: o.so_tien_kvnd,
-        trang_thai: 'cho_xac_nhan',
-        ly_do: 'thu_chi|by:' + me.id + '|to:' + partner.id + '|loai:' + t.loai + '|tx:' + t.id + '|dm:' + o.danh_muc_id,
+        trang_thai: (bAcc && bDm) ? 'cho_doi_chieu' : 'cho_xac_nhan',
+        ly_do: (bAcc && bDm)
+          ? ('info_add|by:' + me.id + '|to:' + partner.id + '|loai:' + bLoai + '|acc:' + bAcc.id + '|dm:' + bDm.id + '|tx:' + bTxId)
+          : ('thu_chi|by:' + me.id + '|to:' + partner.id + '|loai:' + t.loai + '|tx:' + t.id + '|dm:' + o.danh_muc_id),
         ghi_chu: o.ghi_chu,
         cap_nhat_luc: now
       };
@@ -606,20 +657,51 @@ function actTxAdd_(me, p, vt) {
     if (!partner || partner.trang_thai !== 'hoat_dong' || partner.id === me.id) throw loiHopLe_('Thành viên liên quan không hợp lệ.');
     var cnId = 'tc_' + o.id;
     o.chuyen_id = cnId;
-    var cnRow = themDong_('ChuyenNoiBo', {
-      id: cnId,
-      ngay: o.ngay,
-      tu_nguoi_id: o.loai === 'chi' ? me.id : partner.id,
-      tu_tai_khoan_id: o.loai === 'chi' ? o.tai_khoan_id : '',
-      den_nguoi_id: o.loai === 'thu' ? me.id : partner.id,
-      den_tai_khoan_id: o.loai === 'thu' ? o.tai_khoan_id : '',
-      so_tien_kvnd: o.so_tien_kvnd,
-      trang_thai: p.skip_notify ? 'da_xac_nhan' : 'cho_xac_nhan',
-      ly_do: 'thu_chi|by:' + me.id + '|to:' + partner.id + '|loai:' + o.loai + '|tx:' + o.id + '|dm:' + o.danh_muc_id,
-      ghi_chu: o.ghi_chu,
-      cap_nhat_luc: o.tao_luc
-    });
-    datVaTrang_(vt, 'ChuyenNoiBo', cnRow);
+    if (p.skip_notify) {
+      var cnSkip = themDong_('ChuyenNoiBo', {
+        id: cnId,
+        ngay: o.ngay,
+        tu_nguoi_id: o.loai === 'chi' ? me.id : partner.id,
+        tu_tai_khoan_id: o.loai === 'chi' ? o.tai_khoan_id : '',
+        den_nguoi_id: o.loai === 'thu' ? me.id : partner.id,
+        den_tai_khoan_id: o.loai === 'thu' ? o.tai_khoan_id : '',
+        so_tien_kvnd: o.so_tien_kvnd,
+        trang_thai: 'da_xac_nhan',
+        ly_do: 'thu_chi|by:' + me.id + '|to:' + partner.id + '|loai:' + o.loai + '|tx:' + o.id + '|dm:' + o.danh_muc_id,
+        ghi_chu: o.ghi_chu,
+        cap_nhat_luc: o.tao_luc
+      });
+      datVaTrang_(vt, 'ChuyenNoiBo', cnSkip);
+    } else {
+      var bLoai = o.loai === 'chi' ? 'thu' : 'chi';
+      var bAcc = taiKhoanMacDinhCua_(partner.id, false);
+      var bDm = danhMucMacDinh_(bLoai);
+      var bTxId = o.id + '-p';
+      if (bAcc && bDm) {
+        var bNat = quyDoiVeTk_(bAcc, o.so_tien_kvnd, o.ngay);
+        datVaTrang_(vt, 'SoGiaoDich', themDong_('SoGiaoDich', {
+          id: bTxId, ngay: o.ngay, nguoi_id: partner.id, loai: bLoai, tai_khoan_id: bAcc.id, tai_khoan_den_id: '', danh_muc_id: bDm.id,
+          so_tien_kvnd: o.so_tien_kvnd, so_tien_nguyen_te: bNat, so_tien_den: null, ghi_chu: o.ghi_chu, chuyen_id: cnId,
+          doi_soat_id: '', la_dieu_chinh: 0, trang_thai: 'ok', tao_luc: o.tao_luc, tao_boi: me.id
+        }));
+      }
+      var cnRow = themDong_('ChuyenNoiBo', {
+        id: cnId,
+        ngay: o.ngay,
+        tu_nguoi_id: o.loai === 'chi' ? me.id : partner.id,
+        tu_tai_khoan_id: o.loai === 'chi' ? o.tai_khoan_id : (bAcc ? bAcc.id : ''),
+        den_nguoi_id: o.loai === 'thu' ? me.id : partner.id,
+        den_tai_khoan_id: o.loai === 'thu' ? o.tai_khoan_id : (bAcc ? bAcc.id : ''),
+        so_tien_kvnd: o.so_tien_kvnd,
+        trang_thai: (bAcc && bDm) ? 'cho_doi_chieu' : 'cho_xac_nhan',
+        ly_do: (bAcc && bDm)
+          ? ('info_add|by:' + me.id + '|to:' + partner.id + '|loai:' + bLoai + '|acc:' + bAcc.id + '|dm:' + bDm.id + '|tx:' + bTxId)
+          : ('thu_chi|by:' + me.id + '|to:' + partner.id + '|loai:' + o.loai + '|tx:' + o.id + '|dm:' + o.danh_muc_id),
+        ghi_chu: o.ghi_chu,
+        cap_nhat_luc: o.tao_luc
+      });
+      datVaTrang_(vt, 'ChuyenNoiBo', cnRow);
+    }
   }
   datVaTrang_(vt, 'SoGiaoDich', themDong_('SoGiaoDich', o));
 }
@@ -660,12 +742,15 @@ function actTxDel_(me, p, vt) {
     var cn = tim_('ChuyenNoiBo', t.chuyen_id);
     if (cn && cn.trang_thai !== 'da_huy') {
       var otherId = partnerCuaCn_(cn, me.id);
-      var hasPartnerTx = benKiaCoTxOk_(cn.id, otherId);
+      var partnerTxs = cacTxBenKia_(cn.id, otherId);
       var now = bayGio_();
-      if (hasPartnerTx) {
+      if (partnerTxs.length) {
+        partnerTxs.forEach(function (ptTx) {
+          datVaTrang_(vt, 'SoGiaoDich', suaDong_('SoGiaoDich', ptTx, { trang_thai: 'huy' }));
+        });
         suaDong_('ChuyenNoiBo', cn, {
           trang_thai: 'cho_doi_chieu',
-          ly_do: 'xoa|by:' + me.id + '|to:' + otherId + '|cu:' + t.so_tien_kvnd + '|moi:0|tx:' + t.id,
+          ly_do: 'info_del|by:' + me.id + '|to:' + otherId + '|cu:' + t.so_tien_kvnd + '|acc:' + partnerTxs[0].tai_khoan_id + '|tx:' + partnerTxs[0].id,
           cap_nhat_luc: now
         });
       } else {
@@ -714,9 +799,17 @@ function actCnAdd_(me, p, vt) {
     }
   }
   var now = bayGio_();
+  var bAcc = !p.skip_notify ? taiKhoanMacDinhCua_(den.id, true) : null;
   var cn = themDong_('ChuyenNoiBo', {
-    id: p.id, ngay: ngay, tu_nguoi_id: me.id, tu_tai_khoan_id: acc.id, den_nguoi_id: den.id, den_tai_khoan_id: '',
-    so_tien_kvnd: n, trang_thai: p.skip_notify ? 'da_xac_nhan' : 'cho_xac_nhan', ly_do: '', ghi_chu: chuoi_(p.ghi_chu, 200), cap_nhat_luc: now
+    id: p.id, ngay: ngay, tu_nguoi_id: me.id, tu_tai_khoan_id: acc.id, den_nguoi_id: den.id,
+    den_tai_khoan_id: bAcc ? bAcc.id : '',
+    so_tien_kvnd: n,
+    trang_thai: p.skip_notify ? 'da_xac_nhan' : (bAcc ? 'cho_doi_chieu' : 'cho_xac_nhan'),
+    ly_do: (!p.skip_notify && bAcc)
+      ? ('info_add|by:' + me.id + '|to:' + den.id + '|loai:chuyen_den|acc:' + bAcc.id + '|tx:' + p.id + '-n')
+      : '',
+    ghi_chu: chuoi_(p.ghi_chu, 200),
+    cap_nhat_luc: now
   });
   datVaTrang_(vt, 'ChuyenNoiBo', cn);
   var row = themDong_('SoGiaoDich', hangChuyen_(me, {
@@ -724,6 +817,14 @@ function actCnAdd_(me, p, vt) {
     so_tien_kvnd: n, so_tien_nguyen_te: n, chuyen_id: p.id, ghi_chu: cn.ghi_chu
   }));
   datVaTrang_(vt, 'SoGiaoDich', row);
+  if (!p.skip_notify && bAcc) {
+    var bRow = themDong_('SoGiaoDich', {
+      id: p.id + '-n', ngay: ngay, nguoi_id: den.id, loai: 'chuyen_den', tai_khoan_id: bAcc.id, tai_khoan_den_id: '',
+      danh_muc_id: '', so_tien_kvnd: n, so_tien_nguyen_te: n, so_tien_den: null, ghi_chu: cn.ghi_chu,
+      chuyen_id: p.id, doi_soat_id: '', la_dieu_chinh: 0, trang_thai: 'ok', tao_luc: now, tao_boi: me.id
+    });
+    datVaTrang_(vt, 'SoGiaoDich', bRow);
+  }
 }
 function actCnConfirm_(me, p, vt) {
   var cn = tim_('ChuyenNoiBo', p.id);
@@ -808,9 +909,16 @@ function actCnReceive_(me, p, vt) {
   }
   var now = bayGio_();
   var ghiChu = chuoi_(p.ghi_chu, 200);
+  var bAcc = !p.skip_notify ? taiKhoanMacDinhCua_(tu.id, true) : null;
   var cn = themDong_('ChuyenNoiBo', {
-    id: p.id, ngay: ngay, tu_nguoi_id: tu.id, tu_tai_khoan_id: '', den_nguoi_id: me.id, den_tai_khoan_id: acc.id,
-    so_tien_kvnd: n, trang_thai: p.skip_notify ? 'da_xac_nhan' : 'cho_xac_nhan', ly_do: '', ghi_chu: ghiChu, cap_nhat_luc: now
+    id: p.id, ngay: ngay, tu_nguoi_id: tu.id, tu_tai_khoan_id: bAcc ? bAcc.id : '', den_nguoi_id: me.id, den_tai_khoan_id: acc.id,
+    so_tien_kvnd: n,
+    trang_thai: p.skip_notify ? 'da_xac_nhan' : (bAcc ? 'cho_doi_chieu' : 'cho_xac_nhan'),
+    ly_do: (!p.skip_notify && bAcc)
+      ? ('info_add|by:' + me.id + '|to:' + tu.id + '|loai:chuyen_di|acc:' + bAcc.id + '|tx:' + p.id + '-d')
+      : '',
+    ghi_chu: ghiChu,
+    cap_nhat_luc: now
   });
   datVaTrang_(vt, 'ChuyenNoiBo', cn);
   var row = themDong_('SoGiaoDich', hangChuyen_(me, {
@@ -818,6 +926,14 @@ function actCnReceive_(me, p, vt) {
     so_tien_kvnd: n, so_tien_nguyen_te: n, chuyen_id: p.id, ghi_chu: ghiChu
   }));
   datVaTrang_(vt, 'SoGiaoDich', row);
+  if (!p.skip_notify && bAcc) {
+    var bRow = themDong_('SoGiaoDich', {
+      id: p.id + '-d', ngay: ngay, nguoi_id: tu.id, loai: 'chuyen_di', tai_khoan_id: bAcc.id, tai_khoan_den_id: '',
+      danh_muc_id: '', so_tien_kvnd: n, so_tien_nguyen_te: n, so_tien_den: null, ghi_chu: ghiChu,
+      chuyen_id: p.id, doi_soat_id: '', la_dieu_chinh: 0, trang_thai: 'ok', tao_luc: now, tao_boi: me.id
+    });
+    datVaTrang_(vt, 'SoGiaoDich', bRow);
+  }
 }
 function actCnSync_(me, p, vt) {
   var cn = tim_('ChuyenNoiBo', p.id);
@@ -828,6 +944,7 @@ function actCnSync_(me, p, vt) {
     return t.chuyen_id === cn.id && t.nguoi_id === me.id && t.trang_thai === 'ok';
   });
   var isTc = (cn.ly_do || '').indexOf('thu_chi|') === 0 || cn.id.indexOf('tc_') === 0;
+  var isInfo = (cn.ly_do || '').indexOf('info_') === 0;
   var otherId = partnerCuaCn_(cn, me.id);
   var otherOk = benKiaCoTxOk_(cn.id, otherId);
 
@@ -842,7 +959,7 @@ function actCnSync_(me, p, vt) {
     });
     suaDong_('ChuyenNoiBo', cn, {
       trang_thai: 'da_xac_nhan',
-      ly_do: isTc ? cn.ly_do : '',
+      ly_do: isInfo ? '' : (isTc ? cn.ly_do : ''),
       cap_nhat_luc: now
     });
     datVaTrang_(vt, 'ChuyenNoiBo', cn);
@@ -862,10 +979,10 @@ function actCnSync_(me, p, vt) {
     return;
   }
 
-  // dismiss / mark reconciled
+  // dismiss / mark reconciled ("Đã hiểu")
   suaDong_('ChuyenNoiBo', cn, {
     trang_thai: otherOk || myTxs.length ? 'da_xac_nhan' : 'da_huy',
-    ly_do: isTc ? cn.ly_do : '',
+    ly_do: isInfo ? '' : (isTc ? cn.ly_do : ''),
     cap_nhat_luc: now
   });
   datVaTrang_(vt, 'ChuyenNoiBo', cn);

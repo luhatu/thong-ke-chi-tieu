@@ -158,6 +158,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     setNote(p?.note || '');
     setPartnerId('');
     setInitialPartnerId('');
+    setSkipNotify(true);
   };
 
   useEffect(() => {
@@ -1443,8 +1444,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                         className="w-4 h-4 rounded accent-teal-700 shrink-0"
                       />
                       <span>
-                        Không gửi thông báo xác nhận cho{' '}
-                        {partnerMatches[0].partnerName}
+                        Đã ghi bên {partnerMatches[0].partnerName}, không tạo thêm giao dịch
                       </span>
                     </label>
                   )}

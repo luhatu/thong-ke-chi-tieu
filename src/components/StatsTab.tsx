@@ -212,6 +212,51 @@ export const StatsTab: React.FC<StatsTabProps> = ({
     };
   }, [D, q, who, month, cutoffDate, bcByMonth]);
 
+  // Asset Donut & Bar geometry
+  const ASSET_PALETTE = [
+    '#2563EB',
+    '#10B981',
+    '#8B5CF6',
+    '#0EA5E9',
+    '#14B8A6',
+    '#F59E0B',
+    '#6366F1',
+  ];
+  const assetGroupsWithMeta = useMemo(() => {
+    let posIdx = 0;
+    const posTotal = assetSnapshot.positiveTotal;
+    const maxScale = Math.max(
+      posTotal,
+      Math.abs(assetSnapshot.debtSignedTotal),
+      1
+    );
+    return assetSnapshot.groupRows
+      .map((g) => {
+        const isDebt = g.main.phia === 'no' || g.sum < 0;
+        const color = isDebt
+          ? '#E53935'
+          : posIdx === 0
+          ? g.typeMeta.color
+          : ASSET_PALETTE[posIdx % ASSET_PALETTE.length];
+        if (!isDebt) posIdx++;
+        const posVal = !isDebt && g.sum > 0 ? g.sum : 0;
+        const pctOfAssets = posTotal > 0 && !isDebt ? (posVal / posTotal) * 100 : 0;
+        const barPct = (Math.abs(g.sum) / maxScale) * 100;
+        return {
+          ...g,
+          isDebt,
+          color,
+          posVal,
+          pctOfAssets,
+          barPct,
+        };
+      })
+      .sort((a, b) => {
+        if (a.isDebt !== b.isDebt) return a.isDebt ? 1 : -1;
+        return Math.abs(b.sum) - Math.abs(a.sum);
+      });
+  }, [assetSnapshot]);
+
   // SVG Donut ring geometry
   const radius = 64;
   const circumference = 2 * Math.PI * radius;
@@ -223,10 +268,31 @@ export const StatsTab: React.FC<StatsTabProps> = ({
     return seg;
   });
 
+  let assetOffsetAcc = 0;
+  const assetPosTotal = assetGroupsWithMeta.reduce((s, g) => s + g.posVal, 0);
+  const assetSegments = assetGroupsWithMeta
+    .filter((g) => g.posVal > 0)
+    .map((g) => {
+      const len = assetPosTotal > 0 ? (g.posVal / assetPosTotal) * circumference : 0;
+      const seg = {
+        ...g,
+        dashArray: `${len} ${circumference}`,
+        dashOffset: -assetOffsetAcc,
+      };
+      assetOffsetAcc += len;
+      return seg;
+    });
+
   const [yNum, mNum] = month.split('-').map(Number);
 
   const fmtSignedK = (v: number) =>
     (v < 0 ? '−' : '') + fmt(Math.abs(v)) + 'k';
+
+  const assetDebtMax = Math.max(
+    assetSnapshot.positiveTotal,
+    Math.abs(assetSnapshot.debtSignedTotal),
+    1
+  );
 
   return (
     <div className="flex flex-col h-full">
@@ -322,198 +388,251 @@ export const StatsTab: React.FC<StatsTabProps> = ({
       <div className="flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-5 pb-24 lg:pb-8">
         {kind === 'taisan' ? (
           <div className="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-            {/* Summary Card */}
-            <div className="lg:col-span-5 space-y-3">
-              <div className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 p-5">
-                <div className="flex items-center justify-between gap-2 mb-2">
-                  <span className="text-[13px] font-semibold text-slate-500 dark:text-slate-400">
-                    Tổng tài sản đến hết T{mNum}/{yNum}
+            {/* Donut Chart Card (synced with Chi tiêu / Thu nhập) */}
+            <div className="lg:col-span-5 bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 p-5 flex flex-col items-center">
+              <div className="relative w-44 h-44 flex items-center justify-center">
+                <svg viewBox="0 0 160 160" className="w-full h-full -rotate-90">
+                  <circle
+                    cx="80"
+                    cy="80"
+                    r={radius}
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="20"
+                    className="text-slate-100 dark:text-slate-800"
+                  />
+                  {assetSegments.map((seg) => (
+                    <circle
+                      key={seg.main.id}
+                      cx="80"
+                      cy="80"
+                      r={radius}
+                      fill="none"
+                      stroke={seg.color}
+                      strokeWidth="20"
+                      strokeDasharray={seg.dashArray}
+                      strokeDashoffset={seg.dashOffset}
+                    />
+                  ))}
+                </svg>
+                <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-4">
+                  <span className="text-[12.5px] font-medium text-slate-500 dark:text-slate-400">
+                    Tổng ròng
                   </span>
-                  <span className="text-[13px] font-medium text-teal-700 dark:text-teal-300 tabular-nums">
-                    Đến {dateShort(cutoffDate)}
+                  <span
+                    className={`font-num text-lg font-bold ${
+                      assetSnapshot.grandTotal < 0
+                        ? 'text-[#E53935] dark:text-[#FF6B6B]'
+                        : 'text-teal-700 dark:text-teal-300'
+                    }`}
+                  >
+                    {fmtSignedK(assetSnapshot.grandTotal)}
+                  </span>
+                  <span className="font-num text-[12px] text-slate-400">
+                    {dong(assetSnapshot.grandTotal)}
                   </span>
                 </div>
+              </div>
 
-                <div
-                  className={`font-num text-2xl font-bold ${
-                    assetSnapshot.grandTotal < 0
-                      ? 'text-[#E53935] dark:text-[#FF6B6B]'
-                      : 'text-slate-900 dark:text-white'
-                  }`}
-                >
-                  {fmtSignedK(assetSnapshot.grandTotal)}
-                </div>
-                <div className="font-num text-[14px] text-slate-500 dark:text-slate-400 mt-0.5">
-                  {dong(assetSnapshot.grandTotal)}
-                </div>
-
-                <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 space-y-1.5 text-[14px]">
-                  <div className="flex items-center justify-between">
-                    <span className="text-slate-600 dark:text-slate-300">
+              {/* Assets (+) vs Debt (-) ratio bars */}
+              <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800 w-full space-y-2.5 text-[13.5px]">
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-slate-600 dark:text-slate-300 font-medium">
                       Tài sản (+)
                     </span>
                     <span className="font-num font-bold text-[#2563EB] dark:text-[#60A5FA]">
                       +{fmt(assetSnapshot.positiveTotal)}k
                     </span>
                   </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-slate-600 dark:text-slate-300">
+                  <div className="h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-[#2563EB]"
+                      style={{
+                        width: `${
+                          assetSnapshot.positiveTotal > 0
+                            ? Math.max(4, (assetSnapshot.positiveTotal / assetDebtMax) * 100)
+                            : 0
+                        }%`,
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-slate-600 dark:text-slate-300 font-medium">
                       Công nợ (−)
                     </span>
                     <span className="font-num font-bold text-[#E53935] dark:text-[#FF6B6B]">
                       {fmtSignedK(assetSnapshot.debtSignedTotal)}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between pt-1.5 border-t border-slate-100 dark:border-slate-800 font-semibold">
-                    <span className="text-slate-900 dark:text-white">
-                      Tổng cộng (kể cả nợ)
-                    </span>
-                    <span className="font-num text-slate-900 dark:text-white">
-                      {fmtSignedK(assetSnapshot.grandTotal)}
-                    </span>
+                  <div className="h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-[#E53935]"
+                      style={{
+                        width: `${
+                          assetSnapshot.debtSignedTotal < 0
+                            ? Math.max(
+                                4,
+                                (Math.abs(assetSnapshot.debtSignedTotal) / assetDebtMax) * 100
+                              )
+                            : 0
+                        }%`,
+                      }}
+                    />
                   </div>
                 </div>
 
-                {who === 'all' && D.users.filter((u) => u.trang_thai === 'hoat_dong').length > 1 && !assetSnapshot.hasExactBc && (
-                  <div className="mt-3 p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-[13px] text-amber-800 dark:text-amber-200">
+                <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800 text-[13px]">
+                  <span className="font-semibold text-slate-900 dark:text-white">
+                    Đến {dateShort(cutoffDate)}
+                  </span>
+                  <span className="font-num font-bold text-slate-900 dark:text-white">
+                    {fmtSignedK(assetSnapshot.grandTotal)}
+                  </span>
+                </div>
+              </div>
+
+              {who === 'all' &&
+                D.users.filter((u) => u.trang_thai === 'hoat_dong').length > 1 &&
+                !assetSnapshot.hasExactBc && (
+                  <div className="mt-3 w-full p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-[13px] text-amber-800 dark:text-amber-200">
                     {assetSnapshot.outdatedBackend
                       ? 'Hãy cập nhật file Code.gs mới (Deploy > New version) để hiển thị số dư lịch sử của thành viên khác.'
                       : 'Đang tải số dư lịch sử của thành viên khác...'}
                   </div>
                 )}
-              </div>
-
-              {/* Group Totals Card */}
-              <div className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
-                <div className="px-4 py-2.5 border-b border-slate-100 dark:border-slate-800">
-                  <h2 className="text-[14px] font-bold text-slate-900 dark:text-white">
-                    Tổng hợp theo nhóm tài khoản
-                  </h2>
-                </div>
-                {!assetSnapshot.groupRows.length ? (
-                  <div className="p-6 text-center text-[14px] text-slate-500">
-                    Chưa có tài khoản có số dư đến thời điểm này.
-                  </div>
-                ) : (
-                  <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {assetSnapshot.groupRows.map((g) => (
-                      <div
-                        key={g.main.id}
-                        className="px-4 py-2.5 flex items-center justify-between gap-2"
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span
-                            className="w-2.5 h-2.5 rounded-full shrink-0"
-                            style={{ backgroundColor: g.typeMeta.color }}
-                          />
-                          <span className="text-[14px] font-semibold text-slate-800 dark:text-slate-100 truncate">
-                            {g.main.ten}
-                          </span>
-                          <span className="text-[13px] text-slate-400 shrink-0">
-                            ({g.typeMeta.label})
-                          </span>
-                        </div>
-                        <span
-                          className={`font-num text-[15px] font-bold shrink-0 ${
-                            g.sum < 0
-                              ? 'text-[#E53935] dark:text-[#FF6B6B]'
-                              : 'text-slate-900 dark:text-white'
-                          }`}
-                        >
-                          {fmtSignedK(g.sum)}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
             </div>
 
-            {/* Detailed Accounts Breakdown up to cutoffDate */}
-            <div className="lg:col-span-7 space-y-2.5">
-              {!assetSnapshot.groupRows.length ? (
-                <div className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 p-8 text-center text-[15px] text-slate-500">
+            {/* Ranked Group & Account Breakdown Card */}
+            <div className="lg:col-span-7 bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+              <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                <h2 className="text-[15px] font-bold text-slate-900 dark:text-white">
+                  Chi tiết theo nhóm
+                </h2>
+                <span className="text-[13px] text-slate-400 tabular-nums">
+                  T{mNum}/{yNum}
+                </span>
+              </div>
+
+              {!assetGroupsWithMeta.length ? (
+                <div className="p-10 text-center text-[15px] text-slate-500 dark:text-slate-400">
                   Chưa có dữ liệu tài sản đến hết T{mNum}/{yNum}.
                 </div>
               ) : (
-                assetSnapshot.groupRows.map((g) => (
-                  <div
-                    key={g.main.id}
-                    className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden"
-                  >
-                    <div className="px-4 py-2 bg-slate-50/80 dark:bg-slate-900/50 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className="w-2.5 h-2.5 rounded-full shrink-0"
-                          style={{ backgroundColor: g.typeMeta.color }}
-                        />
-                        <span className="text-[14px] font-bold text-slate-800 dark:text-slate-100">
-                          {g.main.ten}
-                        </span>
-                        <span className="text-[13px] text-slate-400">
-                          · {g.typeMeta.label}
-                        </span>
-                      </div>
-                      <span
-                        className={`font-num text-[14px] font-bold ${
-                          g.sum < 0
-                            ? 'text-[#E53935] dark:text-[#FF6B6B]'
-                            : 'text-slate-800 dark:text-slate-100'
-                        }`}
-                      >
-                        {fmtSignedK(g.sum)}
-                      </span>
-                    </div>
-
-                    <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                      {g.accs.map(({ acc, userBals, kvnd, hasAny }) => (
-                        <div
-                          key={acc.id}
-                          className="px-4 py-2.5 flex items-center justify-between gap-3"
+                <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {assetGroupsWithMeta.map((g) => {
+                    const isCollapsed = expanded[`asset_${g.main.id}`] === false;
+                    return (
+                      <div key={g.main.id}>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpanded((prev) => ({
+                              ...prev,
+                              [`asset_${g.main.id}`]: isCollapsed,
+                            }))
+                          }
+                          className="w-full px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors text-left cursor-pointer"
                         >
-                          <div className="min-w-0">
-                            <div className="text-[15px] font-semibold text-slate-900 dark:text-white truncate">
-                              {acc.ten}
-                              {acc.tien_te === 'USD' ? ' (USD)' : ''}
-                              {acc.trang_thai !== 'mo' ? ' (đã đóng)' : ''}
+                          <div className="flex items-center justify-between gap-2 mb-1.5">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <span
+                                className="w-3 h-3 rounded-full shrink-0"
+                                style={{ backgroundColor: g.color }}
+                              />
+                              <span className="text-[15px] font-semibold text-slate-900 dark:text-white truncate">
+                                {g.main.ten}
+                              </span>
+                              <span className="font-num text-[13px] text-slate-400 shrink-0">
+                                {g.isDebt
+                                  ? 'Nợ'
+                                  : `${g.pctOfAssets.toFixed(1)}%`}
+                              </span>
                             </div>
-                            {userBals.length > 0 && (
-                              <div className="text-[13px] text-slate-500 dark:text-slate-400 flex flex-wrap gap-x-3">
-                                {userBals.map((ub) => (
-                                  <span key={ub.userId}>
-                                    {ub.userName}:{' '}
-                                    <span className="font-num font-semibold">
-                                      {(ub.nat < 0 ? '−' : '') +
-                                        fmt(Math.abs(ub.nat)) +
-                                        (acc.tien_te === 'USD' ? '$' : 'k')}
-                                    </span>
-                                  </span>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                          <div className="text-right shrink-0">
-                            {hasAny ? (
+                            <div className="flex items-center gap-1.5 shrink-0">
                               <span
                                 className={`font-num text-[15px] font-bold ${
-                                  kvnd < 0
+                                  g.sum < 0
                                     ? 'text-[#E53935] dark:text-[#FF6B6B]'
                                     : 'text-slate-900 dark:text-white'
                                 }`}
                               >
-                                {fmtSignedK(kvnd)}
+                                {fmtSignedK(g.sum)}
                               </span>
-                            ) : (
-                              <span className="text-[13px] text-slate-400">
-                                Chưa phát sinh
-                              </span>
-                            )}
+                              <ChevronDown
+                                className={`w-4 h-4 text-slate-400 transition-transform ${
+                                  !isCollapsed ? 'rotate-180' : ''
+                                }`}
+                              />
+                            </div>
                           </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ))
+                          <div className="h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                            <div
+                              className="h-full rounded-full"
+                              style={{
+                                width: `${g.sum !== 0 ? Math.max(3, g.barPct) : 0}%`,
+                                backgroundColor: g.color,
+                              }}
+                            />
+                          </div>
+                        </button>
+
+                        {!isCollapsed && (
+                          <div className="bg-slate-50/70 dark:bg-slate-900/50 border-t border-slate-100 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800/60">
+                            {g.accs.map(({ acc, userBals, kvnd, hasAny }) => (
+                              <div
+                                key={acc.id}
+                                className="px-4 py-2 pl-9 flex items-center justify-between gap-3"
+                              >
+                                <div className="min-w-0">
+                                  <div className="text-[14px] font-semibold text-slate-800 dark:text-slate-100 truncate">
+                                    {acc.ten}
+                                    {acc.tien_te === 'USD' ? ' (USD)' : ''}
+                                    {acc.trang_thai !== 'mo' ? ' (đã đóng)' : ''}
+                                  </div>
+                                  {userBals.length > 0 && (
+                                    <div className="text-[12.5px] text-slate-500 dark:text-slate-400 flex flex-wrap gap-x-3">
+                                      {userBals.map((ub) => (
+                                        <span key={ub.userId}>
+                                          {ub.userName}:{' '}
+                                          <span className="font-num font-semibold">
+                                            {(ub.nat < 0 ? '−' : '') +
+                                              fmt(Math.abs(ub.nat)) +
+                                              (acc.tien_te === 'USD' ? '$' : 'k')}
+                                          </span>
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+                                <div className="text-right shrink-0">
+                                  {hasAny ? (
+                                    <span
+                                      className={`font-num text-[14px] font-bold ${
+                                        kvnd < 0
+                                          ? 'text-[#E53935] dark:text-[#FF6B6B]'
+                                          : 'text-slate-800 dark:text-slate-200'
+                                      }`}
+                                    >
+                                      {fmtSignedK(kvnd)}
+                                    </span>
+                                  ) : (
+                                    <span className="text-[13px] text-slate-400">
+                                      Chưa phát sinh
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               )}
             </div>
           </div>

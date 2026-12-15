@@ -2,31 +2,33 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
   Bell,
-  CalendarDays,
   ChevronLeft,
   ChevronRight,
-  List,
   Search,
   SlidersHorizontal,
   X,
 } from 'lucide-react';
-import { BootData, QueueItem, Transaction } from '../types';
+import { BcNetData, BootData, QueueItem, Transaction } from '../types';
 import {
   dayLabel,
   dong,
   fmt,
   r1,
+  r2,
   shiftMonth,
 } from '../lib/format';
 import {
   accById,
   accColor,
   accFullName,
+  accountRunningBalances,
   byTT,
   catColor,
   catLabel,
+  computeLedger,
   dmById,
   myAccs,
+  tacDong,
   uname,
   viewGd,
 } from '../lib/ledger';
@@ -34,37 +36,44 @@ import {
 interface TransactionsTabProps {
   D: BootData;
   q: QueueItem[];
+  bcData?: BcNetData | null;
   month: string;
   who: 'me' | 'all';
   pendingCnCount?: number;
   onMonthChange: (m: string) => void;
   onWhoChange: (w: 'me' | 'all') => void;
   onSelectTx: (tx: Transaction) => void;
-  onQuickAddDate: (ngay: string) => void;
+  onQuickAddDate?: (ngay: string) => void;
   onGoAccounts?: () => void;
 }
 
 export const TransactionsTab: React.FC<TransactionsTabProps> = ({
   D,
   q,
+  bcData,
   month,
   who,
   pendingCnCount = 0,
   onMonthChange,
   onWhoChange,
   onSelectTx,
-  onQuickAddDate,
   onGoAccounts,
 }) => {
-  const [subView, setSubView] = useState<'daily' | 'calendar'>('daily');
   const [filterOpen, setFilterOpen] = useState(false);
   const [fltAcc, setFltAcc] = useState('');
   const [fltDm, setFltDm] = useState('');
   const [fltLoai, setFltLoai] = useState('');
   const [search, setSearch] = useState('');
-  const [selectedCalDay, setSelectedCalDay] = useState<string | null>(null);
 
   const allAccs = useMemo(() => myAccs(D, true), [D]);
+  const filteredAcc = useMemo(
+    () => (fltAcc ? accById(D, fltAcc) : undefined),
+    [D, fltAcc]
+  );
+  const filteredUnit = filteredAcc?.tien_te === 'USD' ? '$' : 'k';
+  const roundFiltered = (n: number) =>
+    filteredAcc?.tien_te === 'USD' ? r2(n) : r1(n);
+
   const topCatsAll = useMemo(
     () =>
       D.dm
@@ -113,65 +122,88 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
       );
   }, [D, q, month, who, fltAcc, fltDm, fltLoai, search]);
 
+  const txInOutForFiltered = (t: Transaction): { vao: number; ra: number } => {
+    if (!filteredAcc) {
+      return {
+        vao: t.loai === 'thu' ? t.so_tien_kvnd : 0,
+        ra: t.loai === 'chi' ? t.so_tien_kvnd : 0,
+      };
+    }
+    if (t.loai === 'mo_dau' || t.loai === 'dinh_gia_lai') {
+      return { vao: 0, ra: 0 };
+    }
+    const impact = tacDong(t, filteredAcc.id);
+    if (impact > 0) return { vao: impact, ra: 0 };
+    if (impact < 0) return { vao: 0, ra: Math.abs(impact) };
+    return { vao: 0, ra: 0 };
+  };
+
   const summary = useMemo(() => {
-    let thu = 0;
-    let chi = 0;
+    let vao = 0;
+    let ra = 0;
     rows.forEach((t) => {
-      if (t.loai === 'thu') thu += t.so_tien_kvnd;
-      else if (t.loai === 'chi') chi += t.so_tien_kvnd;
+      const f = txInOutForFiltered(t);
+      vao += f.vao;
+      ra += f.ra;
     });
-    return { thu: r1(thu), chi: r1(chi), net: r1(thu - chi) };
-  }, [rows]);
+    const vaoR = roundFiltered(vao);
+    const raR = roundFiltered(ra);
+    return {
+      vao: vaoR,
+      ra: raR,
+      net: roundFiltered(vaoR - raR),
+    };
+  }, [rows, filteredAcc]);
 
   const groupedByDay = useMemo(() => {
     const map = new Map<
       string,
-      { ngay: string; items: Transaction[]; thu: number; chi: number }
+      { ngay: string; items: Transaction[]; vao: number; ra: number }
     >();
     rows.forEach((t) => {
       let g = map.get(t.ngay);
       if (!g) {
-        g = { ngay: t.ngay, items: [], thu: 0, chi: 0 };
+        g = { ngay: t.ngay, items: [], vao: 0, ra: 0 };
         map.set(t.ngay, g);
       }
       g.items.push(t);
-      if (t.loai === 'thu') g.thu = r1(g.thu + t.so_tien_kvnd);
-      else if (t.loai === 'chi') g.chi = r1(g.chi + t.so_tien_kvnd);
+      const f = txInOutForFiltered(t);
+      if (f.vao > 0) g.vao = roundFiltered(g.vao + f.vao);
+      if (f.ra > 0) g.ra = roundFiltered(g.ra + f.ra);
     });
     return [...map.values()];
-  }, [rows]);
+  }, [rows, filteredAcc]);
 
-  const calendarCells = useMemo(() => {
-    const [y, m] = month.split('-').map(Number);
-    const firstUtc = new Date(Date.UTC(y, m - 1, 1));
-    const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
-    // Monday-first (0..6)
-    const startOffset = (firstUtc.getUTCDay() + 6) % 7;
-    const byDate = new Map<string, { thu: number; chi: number }>();
-    rows.forEach((t) => {
-      const cur = byDate.get(t.ngay) || { thu: 0, chi: 0 };
-      if (t.loai === 'thu') cur.thu = r1(cur.thu + t.so_tien_kvnd);
-      else if (t.loai === 'chi') cur.chi = r1(cur.chi + t.so_tien_kvnd);
-      byDate.set(t.ngay, cur);
-    });
+  const ledgerForFilter = useMemo(
+    () => (filteredAcc ? computeLedger(D, q) : null),
+    [D, q, filteredAcc]
+  );
 
-    const cells: {
-      day: number | null;
-      ymd?: string;
-      thu?: number;
-      chi?: number;
-    }[] = [];
-    for (let i = 0; i < startOffset; i++) cells.push({ day: null });
-    for (let d = 1; d <= daysInMonth; d++) {
-      const ymd = `${month}-${String(d).padStart(2, '0')}`;
-      const stat = byDate.get(ymd);
-      cells.push({ day: d, ymd, thu: stat?.thu || 0, chi: stat?.chi || 0 });
+  const filteredAccBalances = useMemo(() => {
+    const map = new Map<string, number>();
+    if (!filteredAcc) return map;
+    const userIds = new Set<string>([D.me.id]);
+    if (who === 'all') {
+      rows.forEach((t) => userIds.add(t.nguoi_id));
     }
-    return cells;
-  }, [month, rows]);
+    userIds.forEach((uid) => {
+      const fallbackNat =
+        uid === D.me.id
+          ? ledgerForFilter?.liveBalanceByAcc[filteredAcc.id]?.co
+            ? ledgerForFilter.liveBalanceByAcc[filteredAcc.id].nat
+            : null
+          : bcData?.tai_khoan.find(
+              (x) => x.id === filteredAcc.id && x.nguoi_id === uid
+            )?.nat ?? null;
+      const userMap = accountRunningBalances(D, q, filteredAcc, uid, fallbackNat);
+      userMap.forEach((val, txId) => map.set(txId, val));
+    });
+    return map;
+  }, [D, q, filteredAcc, who, rows, ledgerForFilter, bcData]);
 
   const [yNum, mNum] = month.split('-').map(Number);
   const hasFilter = !!(fltAcc || fltDm || fltLoai || search.trim());
+  const summaryUnit = filteredAcc ? filteredUnit : 'k';
 
   const renderTxDisplay = (t: Transaction) => {
     const acc = accById(D, t.tai_khoan_id);
@@ -180,6 +212,9 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
     const unit = acc?.tien_te === 'USD' ? '$' : 'k';
     const accLabel = accFullName(D, acc);
     const userTag = uname(D, t.nguoi_id);
+    const isUnresolvedSync =
+      cn?.trang_thai === 'cho_xac_nhan' ||
+      (cn?.trang_thai === 'cho_doi_chieu' && !(cn.ly_do || '').startsWith('info_'));
 
     let title = '';
     let subtitleParts: string[] = [];
@@ -203,10 +238,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
         accLabel,
         userTag,
         partnerForTc ? `Chi cho ${uname(D, partnerForTc)}` : '',
-        partnerForTc &&
-        (cn?.trang_thai === 'cho_xac_nhan' || cn?.trang_thai === 'cho_doi_chieu')
-          ? 'chờ đối chiếu'
-          : '',
+        partnerForTc && isUnresolvedSync ? 'chờ đối chiếu' : '',
         t.ghi_chu,
         t._p ? 'chờ gửi' : '',
       ];
@@ -219,10 +251,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
         accLabel,
         userTag,
         partnerForTc ? `Thu từ ${uname(D, partnerForTc)}` : '',
-        partnerForTc &&
-        (cn?.trang_thai === 'cho_xac_nhan' || cn?.trang_thai === 'cho_doi_chieu')
-          ? 'chờ đối chiếu'
-          : '',
+        partnerForTc && isUnresolvedSync ? 'chờ đối chiếu' : '',
         t.ghi_chu,
         t._p ? 'chờ gửi' : '',
       ];
@@ -251,7 +280,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
         userTag,
         cn?.trang_thai === 'cho_xac_nhan'
           ? 'chờ xác nhận'
-          : cn?.trang_thai === 'cho_doi_chieu'
+          : isUnresolvedSync
           ? 'chờ đối chiếu'
           : '',
         t.ghi_chu,
@@ -265,7 +294,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
         userTag,
         cn?.trang_thai === 'cho_xac_nhan'
           ? 'chờ xác nhận'
-          : cn?.trang_thai === 'cho_doi_chieu'
+          : isUnresolvedSync
           ? 'chờ đối chiếu'
           : '',
         t.ghi_chu,
@@ -309,11 +338,6 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
     };
   };
 
-  const dayListToShow =
-    subView === 'calendar' && selectedCalDay
-      ? groupedByDay.filter((g) => g.ngay === selectedCalDay)
-      : groupedByDay;
-
   return (
     <div className="flex flex-col h-full">
       {/* Compact Sticky Toolbar */}
@@ -323,10 +347,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
           <div className="flex items-center gap-1">
             <button
               type="button"
-              onClick={() => {
-                onMonthChange(shiftMonth(month, -1));
-                setSelectedCalDay(null);
-              }}
+              onClick={() => onMonthChange(shiftMonth(month, -1))}
               aria-label="Tháng trước"
               className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
             >
@@ -337,10 +358,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
             </span>
             <button
               type="button"
-              onClick={() => {
-                onMonthChange(shiftMonth(month, 1));
-                setSelectedCalDay(null);
-              }}
+              onClick={() => onMonthChange(shiftMonth(month, 1))}
               aria-label="Tháng sau"
               className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
             >
@@ -380,7 +398,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
               onClick={() => setFilterOpen((v) => !v)}
               aria-label="Bộ lọc"
               className={`w-9 h-9 rounded-xl flex items-center justify-center border transition-colors cursor-pointer ${
-                filterOpen || hasFilter
+                filterOpen || fltDm || fltLoai || search.trim()
                   ? 'border-[#EF5350] text-[#EF5350] bg-rose-50 dark:bg-rose-950/30'
                   : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
               }`}
@@ -390,44 +408,33 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
           </div>
         </div>
 
-        {/* Sub-view Tabs: Hàng ngày | Lịch */}
-        <div className="flex items-center justify-between gap-4 border-t border-slate-100 dark:border-slate-800/80 pt-2">
-          <div className="flex items-center gap-4">
+        {/* Account Filter Bar (replaces Calendar tab & count) */}
+        <div className="flex items-center gap-2 border-t border-slate-100 dark:border-slate-800/80 pt-2">
+          <select
+            value={fltAcc}
+            onChange={(e) => setFltAcc(e.target.value)}
+            aria-label="Lọc theo tài khoản"
+            className="flex-1 min-w-0 h-9 px-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[13.5px] font-semibold text-slate-800 dark:text-slate-100 focus:outline-none focus:border-[#EF5350]"
+          >
+            <option value="">Tất cả tài khoản</option>
+            {allAccs.map((a) => (
+              <option key={a.id} value={a.id}>
+                {accFullName(D, a)}
+              </option>
+            ))}
+          </select>
+          {fltAcc && (
             <button
               type="button"
-              onClick={() => {
-                setSubView('daily');
-                setSelectedCalDay(null);
-              }}
-              className={`flex items-center gap-1.5 text-[13px] font-semibold pb-1 border-b-2 transition-colors cursor-pointer ${
-                subView === 'daily'
-                  ? 'border-[#EF5350] text-[#EF5350]'
-                  : 'border-transparent text-slate-500 dark:text-slate-400'
-              }`}
+              onClick={() => setFltAcc('')}
+              className="h-9 px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-[13px] font-semibold text-slate-600 dark:text-slate-300 shrink-0 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800"
             >
-              <List className="w-4 h-4" />
-              Hàng ngày
+              Tất cả
             </button>
-            <button
-              type="button"
-              onClick={() => setSubView('calendar')}
-              className={`flex items-center gap-1.5 text-[13px] font-semibold pb-1 border-b-2 transition-colors cursor-pointer ${
-                subView === 'calendar'
-                  ? 'border-[#EF5350] text-[#EF5350]'
-                  : 'border-transparent text-slate-500 dark:text-slate-400'
-              }`}
-            >
-              <CalendarDays className="w-4 h-4" />
-              Lịch
-            </button>
-          </div>
-
-          <span className="text-[13px] text-slate-400 tabular-nums">
-            {rows.length} giao dịch
-          </span>
+          )}
         </div>
 
-        {/* Expandable Filter Panel */}
+        {/* Expandable Extra Filters */}
         {filterOpen && (
           <div className="pt-2 pb-1 space-y-2 border-t border-slate-100 dark:border-slate-800">
             <div className="relative">
@@ -449,19 +456,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                 </button>
               )}
             </div>
-            <div className="grid grid-cols-3 gap-2">
-              <select
-                value={fltAcc}
-                onChange={(e) => setFltAcc(e.target.value)}
-                className="h-9 min-w-0 w-full px-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[13px] text-slate-700 dark:text-slate-200"
-              >
-                <option value="">Mọi tài khoản</option>
-                {allAccs.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {accFullName(D, a)}
-                  </option>
-                ))}
-              </select>
+            <div className="grid grid-cols-2 gap-2">
               <select
                 value={fltDm}
                 onChange={(e) => setFltDm(e.target.value)}
@@ -489,22 +484,24 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
         )}
       </div>
 
-      {/* Money Manager 3-Column Summary Strip */}
+      {/* Money Manager 3-Column Summary Strip: Vào | Ra | Chênh lệch */}
       <div className="grid grid-cols-3 bg-white dark:bg-[#182026] border-b border-slate-200 dark:border-slate-800 divide-x divide-slate-100 dark:divide-slate-800">
         <div className="py-2 px-3 text-center">
           <div className="text-[13px] text-slate-500 dark:text-slate-400">
-            Thu nhập
+            Vào
           </div>
           <div className="font-num text-[15px] font-bold text-[#2563EB] dark:text-[#60A5FA] truncate">
-            {fmt(summary.thu)}k
+            {fmt(summary.vao)}
+            {summaryUnit}
           </div>
         </div>
         <div className="py-2 px-3 text-center">
           <div className="text-[13px] text-slate-500 dark:text-slate-400">
-            Chi tiêu
+            Ra
           </div>
           <div className="font-num text-[15px] font-bold text-[#E53935] dark:text-[#FF6B6B] truncate">
-            {fmt(summary.chi)}k
+            {fmt(summary.ra)}
+            {summaryUnit}
           </div>
         </div>
         <div className="py-2 px-3 text-center">
@@ -514,82 +511,13 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
           <div className="font-num text-[15px] font-bold text-slate-900 dark:text-white truncate">
             {(summary.net > 0 ? '+' : summary.net < 0 ? '−' : '') +
               fmt(Math.abs(summary.net))}
-            k
+            {summaryUnit}
           </div>
         </div>
       </div>
 
       {/* Scrollable Body */}
       <div className="flex-1 overflow-y-auto overflow-x-hidden pb-24 lg:pb-8">
-        {/* Calendar View */}
-        {subView === 'calendar' && (
-          <div className="bg-white dark:bg-[#182026] border-b border-slate-200 dark:border-slate-800 p-3">
-            <div className="grid grid-cols-7 text-center text-[13px] font-semibold text-slate-400 pb-2">
-              {['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((w) => (
-                <div key={w}>{w}</div>
-              ))}
-            </div>
-            <div className="grid grid-cols-7 gap-1">
-              {calendarCells.map((c, idx) => {
-                if (!c.day || !c.ymd) {
-                  return <div key={idx} className="h-16" />;
-                }
-                const selected = selectedCalDay === c.ymd;
-                return (
-                  <button
-                    key={c.ymd}
-                    type="button"
-                    onClick={() =>
-                      setSelectedCalDay(selected ? null : c.ymd!)
-                    }
-                    className={`h-16 min-w-0 overflow-hidden p-1 rounded-xl flex flex-col items-center justify-start border text-center transition-colors cursor-pointer ${
-                      selected
-                        ? 'border-[#EF5350] bg-rose-50/70 dark:bg-rose-950/30'
-                        : 'border-slate-100 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40'
-                    }`}
-                  >
-                    <span className="text-[13px] font-semibold text-slate-700 dark:text-slate-300">
-                      {c.day}
-                    </span>
-                    {c.thu ? (
-                      <span className="font-num text-xs leading-tight text-[#2563EB] dark:text-[#60A5FA] truncate max-w-full">
-                        +{fmt(c.thu)}
-                      </span>
-                    ) : null}
-                    {c.chi ? (
-                      <span className="font-num text-xs leading-tight text-[#E53935] dark:text-[#FF6B6B] truncate max-w-full">
-                        −{fmt(c.chi)}
-                      </span>
-                    ) : null}
-                  </button>
-                );
-              })}
-            </div>
-            {selectedCalDay && (
-              <div className="mt-2.5 flex items-center justify-between text-[13px] text-slate-500 pt-2 border-t border-slate-100 dark:border-slate-800">
-                <span>Đang xem: {dayLabel(selectedCalDay)}</span>
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => onQuickAddDate(selectedCalDay)}
-                    className="font-semibold text-[#EF5350] cursor-pointer"
-                  >
-                    + Ghi ngày này
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedCalDay(null)}
-                    className="text-slate-500 hover:text-slate-800 cursor-pointer"
-                  >
-                    Xem cả tháng
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Daily List */}
         <div className="max-w-3xl mx-auto p-2 sm:p-3 space-y-2">
           {pendingCnCount > 0 && onGoAccounts && (
             <button
@@ -600,7 +528,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
               <span className="flex items-center gap-2 text-[13px] font-semibold text-teal-800 dark:text-teal-200">
                 <Bell className="w-4 h-4 shrink-0" />
                 <span>
-                  Có {pendingCnCount} thông báo chuyển khoản / thu-chi cần xác nhận & chốt khớp
+                  Có {pendingCnCount} thông báo giao dịch nội bộ mới
                 </span>
               </span>
               <span className="text-[13px] font-bold text-teal-700 dark:text-teal-300 shrink-0">
@@ -608,7 +536,8 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
               </span>
             </button>
           )}
-          {!dayListToShow.length ? (
+
+          {!groupedByDay.length ? (
             <div className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 p-8 text-center">
               <p className="text-[15px] text-slate-500 dark:text-slate-400">
                 {hasFilter
@@ -617,7 +546,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
               </p>
             </div>
           ) : (
-            dayListToShow.map((group) => (
+            groupedByDay.map((group) => (
               <div
                 key={group.ngay}
                 className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden"
@@ -628,14 +557,16 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                     {dayLabel(group.ngay)}
                   </span>
                   <div className="flex items-center gap-3 font-num text-[13px]">
-                    {group.thu > 0 && (
+                    {group.vao > 0 && (
                       <span className="text-[#2563EB] dark:text-[#60A5FA] font-semibold">
-                        +{fmt(group.thu)}k
+                        +{fmt(group.vao)}
+                        {summaryUnit}
                       </span>
                     )}
-                    {group.chi > 0 && (
+                    {group.ra > 0 && (
                       <span className="text-[#E53935] dark:text-[#FF6B6B] font-semibold">
-                        −{fmt(group.chi)}k
+                        −{fmt(group.ra)}
+                        {summaryUnit}
                       </span>
                     )}
                   </div>
@@ -645,6 +576,10 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                 <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
                   {group.items.map((t) => {
                     const d = renderTxDisplay(t);
+                    const afterBal = filteredAcc
+                      ? filteredAccBalances.get(t.id)
+                      : undefined;
+
                     return (
                       <button
                         key={t.id}
@@ -687,10 +622,26 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                               <div className={`font-num text-[15px] font-bold ${d.amountClass}`}>
                                 {d.amountStr}
                               </div>
-                              {accById(D, t.tai_khoan_id)?.tien_te === 'USD' && (
-                                <div className="font-num text-[13px] text-slate-400">
-                                  ≈ {dong(t.so_tien_kvnd)}
+                              {filteredAcc ? (
+                                <div
+                                  className={`font-num text-[12px] font-medium ${
+                                    afterBal === undefined
+                                      ? 'text-slate-400'
+                                      : afterBal < 0
+                                      ? 'text-[#E53935] dark:text-[#FF6B6B]'
+                                      : 'text-slate-500 dark:text-slate-400'
+                                  }`}
+                                >
+                                  {afterBal !== undefined
+                                    ? `Sau: ${afterBal < 0 ? '−' : ''}${fmt(Math.abs(afterBal))}${filteredUnit}`
+                                    : 'Chưa chốt đầu'}
                                 </div>
+                              ) : (
+                                accById(D, t.tai_khoan_id)?.tien_te === 'USD' && (
+                                  <div className="font-num text-[13px] text-slate-400">
+                                    ≈ {dong(t.so_tien_kvnd)}
+                                  </div>
+                                )
                               )}
                             </>
                           )}
@@ -707,3 +658,4 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
     </div>
   );
 };
+

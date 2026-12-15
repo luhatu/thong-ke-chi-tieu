@@ -1004,13 +1004,13 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
       {/* Scrollable Body */}
       <div className="flex-1 overflow-y-auto overflow-x-hidden p-2.5 sm:p-4 pb-24 lg:pb-8">
         <div className="max-w-5xl mx-auto space-y-2.5">
-          {/* Family Transfer & Thu/Chi Reconciliation Notifications */}
+          {/* Family Transfer & Thu/Chi Notifications */}
           {pendingAlerts.length > 0 && (
             <div className="bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 rounded-2xl p-3 space-y-2">
               <div className="flex items-center gap-2 text-[13px] font-bold text-teal-800 dark:text-teal-200">
-                <ArrowDownLeft className="w-4 h-4" />
+                <ArrowDownLeft className="w-4 h-4 shrink-0" />
                 <span>
-                  Thông báo chuyển khoản & thu-chi cần xác nhận ({pendingAlerts.length})
+                  Thông báo giao dịch nội bộ ({pendingAlerts.length})
                 </span>
               </div>
               <div className="space-y-2">
@@ -1020,10 +1020,178 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                   const partnerName = uname(D, meta.byUserId);
                   const myLinkedTx = D.gd.find(
                     (t) =>
-                      t.chuyen_id === cn.id &&
-                      t.nguoi_id === D.me.id &&
-                      t.trang_thai === 'ok'
+                      t.trang_thai === 'ok' &&
+                      ((meta.txId && t.id === meta.txId) ||
+                        (t.chuyen_id === cn.id && t.nguoi_id === D.me.id))
                   );
+                  const autoAcc = accById(
+                    D,
+                    meta.accId ||
+                      myLinkedTx?.tai_khoan_id ||
+                      (cn.tu_nguoi_id === D.me.id
+                        ? cn.tu_tai_khoan_id
+                        : cn.den_tai_khoan_id)
+                  );
+
+                  if (meta.kind === 'info_add') {
+                    const isIn =
+                      meta.srcLoai === 'chuyen_den' || meta.srcLoai === 'thu';
+                    const headline =
+                      meta.srcLoai === 'chuyen_den'
+                        ? `${partnerName} chuyển cho bạn`
+                        : meta.srcLoai === 'chuyen_di'
+                        ? `${partnerName} ghi nhận nhận từ bạn`
+                        : meta.srcLoai === 'thu'
+                        ? `${partnerName} ghi Chi cho bạn`
+                        : `${partnerName} ghi Thu từ bạn`;
+                    return (
+                      <div
+                        key={cn.id}
+                        className="bg-white dark:bg-[#182026] rounded-xl p-2.5 border border-teal-100 dark:border-teal-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-[15px] font-bold text-slate-900 dark:text-white">
+                            {headline}{' '}
+                            <span
+                              className={`font-num ${
+                                isIn
+                                  ? 'text-[#2563EB] dark:text-[#60A5FA]'
+                                  : 'text-[#E53935] dark:text-[#FF6B6B]'
+                              }`}
+                            >
+                              {isIn ? '+' : '−'}
+                              {fmt(cn.so_tien_kvnd)}k
+                            </span>
+                          </div>
+                          <div className="text-[13px] text-slate-500">
+                            Đã tự ghi {isIn ? 'vào' : 'từ'}{' '}
+                            {autoAcc ? accFullName(D, autoAcc) : 'TK mặc định'}
+                            {meta.dmId ? ` · ${catLabel(D, meta.dmId)}` : ''} ·{' '}
+                            {dateShort(cn.ngay)}
+                            {cn.ghi_chu ? ` · ${cn.ghi_chu}` : ''}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                          {myLinkedTx && (
+                            <button
+                              type="button"
+                              onClick={() => onSelectTx(myLinkedTx)}
+                              className="h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-[13px] font-semibold cursor-pointer"
+                            >
+                              Sửa
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => onSyncTransfer(cn.id, 'dismiss')}
+                            className="h-9 px-3.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[13px] font-semibold flex items-center gap-1 cursor-pointer"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            Đã hiểu
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  if (meta.kind === 'info_edit') {
+                    const oldVal = meta.oldAmt;
+                    const newVal =
+                      meta.newAmt !== undefined ? meta.newAmt : cn.so_tien_kvnd;
+                    const amtChanged =
+                      oldVal !== undefined && Math.abs(oldVal - newVal) > 0.001;
+                    return (
+                      <div
+                        key={cn.id}
+                        className="bg-white dark:bg-[#182026] rounded-xl p-2.5 border border-amber-200 dark:border-amber-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-[15px] font-bold text-slate-900 dark:text-white">
+                            {partnerName} đã sửa giao dịch:{' '}
+                            {amtChanged ? (
+                              <>
+                                <span className="font-num text-slate-400 line-through">
+                                  {fmt(oldVal!)}k
+                                </span>{' '}
+                                →{' '}
+                                <span className="font-num text-amber-700 dark:text-amber-300">
+                                  {fmt(newVal)}k
+                                </span>
+                              </>
+                            ) : (
+                              <span className="font-num text-amber-700 dark:text-amber-300">
+                                {fmt(newVal)}k
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[13px] text-slate-500">
+                            Đã tự cập nhật bên bạn
+                            {autoAcc ? ` (${accFullName(D, autoAcc)})` : ''} ·{' '}
+                            {dateShort(cn.ngay)}
+                            {cn.ghi_chu ? ` · ${cn.ghi_chu}` : ''}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                          {myLinkedTx && (
+                            <button
+                              type="button"
+                              onClick={() => onSelectTx(myLinkedTx)}
+                              className="h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-[13px] font-semibold cursor-pointer"
+                            >
+                              Sửa
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => onSyncTransfer(cn.id, 'dismiss')}
+                            className="h-9 px-3.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[13px] font-semibold flex items-center gap-1 cursor-pointer"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            Đã hiểu
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  if (meta.kind === 'info_del') {
+                    const oldVal =
+                      meta.oldAmt !== undefined ? meta.oldAmt : cn.so_tien_kvnd;
+                    return (
+                      <div
+                        key={cn.id}
+                        className="bg-white dark:bg-[#182026] rounded-xl p-2.5 border border-rose-200 dark:border-rose-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-[15px] font-bold text-slate-900 dark:text-white">
+                            {partnerName} đã xóa giao dịch{' '}
+                            <span className="font-num text-[#E53935] dark:text-[#FF6B6B]">
+                              {fmt(oldVal)}k
+                            </span>
+                          </div>
+                          <div className="text-[13px] text-slate-500">
+                            Đã tự hủy khoản tương ứng bên bạn
+                            {autoAcc ? ` (${accFullName(D, autoAcc)})` : ''} ·{' '}
+                            {dateShort(cn.ngay)}
+                            {cn.ghi_chu ? ` · ${cn.ghi_chu}` : ''}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => onSyncTransfer(cn.id, 'dismiss')}
+                            className="h-9 px-3.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[13px] font-semibold flex items-center gap-1 cursor-pointer"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            Đã hiểu
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  }
 
                   if (meta.kind === 'confirm_in') {
                     return (

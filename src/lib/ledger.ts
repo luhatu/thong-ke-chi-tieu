@@ -460,12 +460,21 @@ export const needAmt2 = (D: BootData, from: string, to: string) => {
 };
 
 export interface CnNotificationMeta {
-  kind: 'confirm_in' | 'confirm_out' | 'thu_chi' | 'edit_sync' | 'delete_sync';
+  kind:
+    | 'info_add'
+    | 'info_edit'
+    | 'info_del'
+    | 'confirm_in'
+    | 'confirm_out'
+    | 'thu_chi'
+    | 'edit_sync'
+    | 'delete_sync';
   byUserId: string;
   targetUserId: string;
   oldAmt?: number;
   newAmt?: number;
-  srcLoai?: 'chi' | 'thu';
+  srcLoai?: 'chi' | 'thu' | 'chuyen_di' | 'chuyen_den';
+  accId?: string;
   dmId?: string;
   txId?: string;
 }
@@ -476,7 +485,8 @@ export function parseCnMeta(cn: BootData['cn'][number]): {
   to?: string;
   cu?: number;
   moi?: number;
-  loai?: 'chi' | 'thu';
+  loai?: 'chi' | 'thu' | 'chuyen_di' | 'chuyen_den';
+  acc?: string;
   dm?: string;
   tx?: string;
 } {
@@ -494,7 +504,14 @@ export function parseCnMeta(cn: BootData['cn'][number]): {
     to: map.to,
     cu: map.cu !== undefined ? Number(map.cu) : undefined,
     moi: map.moi !== undefined ? Number(map.moi) : undefined,
-    loai: map.loai === 'chi' || map.loai === 'thu' ? map.loai : undefined,
+    loai:
+      map.loai === 'chi' ||
+      map.loai === 'thu' ||
+      map.loai === 'chuyen_di' ||
+      map.loai === 'chuyen_den'
+        ? map.loai
+        : undefined,
+    acc: map.acc,
     dm: map.dm,
     tx: map.tx,
   };
@@ -520,7 +537,7 @@ export function getPendingCnForUser(D: BootData, uid: string): PendingCnItem[] {
               kind: 'thu_chi',
               byUserId: p.by || (uid === cn.tu_nguoi_id ? cn.den_nguoi_id : cn.tu_nguoi_id),
               targetUserId: uid,
-              srcLoai: p.loai || (cn.tu_tai_khoan_id ? 'chi' : 'thu'),
+              srcLoai: p.loai === 'chi' || p.loai === 'thu' ? p.loai : cn.tu_tai_khoan_id ? 'chi' : 'thu',
               dmId: p.dm,
               txId: p.tx,
             },
@@ -548,14 +565,27 @@ export function getPendingCnForUser(D: BootData, uid: string): PendingCnItem[] {
     } else if (cn.trang_thai === 'cho_doi_chieu') {
       const target = p.to || (p.by === cn.tu_nguoi_id ? cn.den_nguoi_id : cn.tu_nguoi_id);
       if (target === uid) {
+        const kind: CnNotificationMeta['kind'] =
+          p.tag === 'info_add'
+            ? 'info_add'
+            : p.tag === 'info_edit'
+            ? 'info_edit'
+            : p.tag === 'info_del'
+            ? 'info_del'
+            : p.tag === 'xoa'
+            ? 'delete_sync'
+            : 'edit_sync';
         out.push({
           cn,
           meta: {
-            kind: p.tag === 'xoa' ? 'delete_sync' : 'edit_sync',
+            kind,
             byUserId: p.by || (uid === cn.tu_nguoi_id ? cn.den_nguoi_id : cn.tu_nguoi_id),
             targetUserId: uid,
             oldAmt: p.cu,
             newAmt: p.moi,
+            srcLoai: p.loai,
+            accId: p.acc,
+            dmId: p.dm,
             txId: p.tx,
           },
         });

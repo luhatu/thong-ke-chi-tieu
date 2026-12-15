@@ -363,29 +363,123 @@ export function demoExecute(
   const rate = next.tg.find((x) => x.tien_te === 'USD')?.kvnd_moi_don_vi || 25.5;
   const pt: PatchPayload = {};
 
+  const getOpenAccsSorted = () => {
+    const tt = (x: { thu_tu: number | null }) =>
+      x.thu_tu === null || x.thu_tu === undefined ? 1e6 : x.thu_tu;
+    const mains = next.tk
+      .filter((a) => !a.parent_id)
+      .sort((a, b) => tt(a) - tt(b));
+    const out: BootData['tk'] = [];
+    mains.forEach((m) => {
+      out.push(
+        ...next.tk
+          .filter((a) => a.parent_id === m.id && a.trang_thai === 'mo')
+          .sort((a, b) => tt(a) - tt(b))
+      );
+    });
+    return out;
+  };
+  const getDefaultAcc = (onlyVnd = false) => {
+    const open = getOpenAccsSorted();
+    return (
+      open.find((a) => a.phia === 'tai_san' && a.tien_te === 'VND') ||
+      open.find((a) => a.tien_te === 'VND') ||
+      (!onlyVnd ? open[0] : undefined)
+    );
+  };
+  const getDefaultDm = (loai: 'chi' | 'thu') => {
+    const tt = (x: { thu_tu: number | null }) =>
+      x.thu_tu === null || x.thu_tu === undefined ? 1e6 : x.thu_tu;
+    const tops = next.dm
+      .filter((d) => d.loai === loai && !d.parent_id && !d.an && !d.he_thong)
+      .sort((a, b) => tt(a) - tt(b));
+    for (const top of tops) {
+      const subs = next.dm
+        .filter((d) => d.loai === loai && d.parent_id === top.id && !d.an && !d.he_thong)
+        .sort((a, b) => tt(a) - tt(b));
+      if (subs.length) return subs[0];
+      return top;
+    }
+    return (
+      next.dm.find((d) => d.loai === loai && !d.an && !d.he_thong) ||
+      next.dm.find((d) => d.loai === loai)
+    );
+  };
+  const toAccNative = (accObj: BootData['tk'][number] | undefined, kvnd: number) => {
+    if (!accObj || accObj.tien_te !== 'USD') return r1(kvnd);
+    return rate > 0 ? r2(kvnd / rate) : r2(kvnd);
+  };
+
   if (action === 'tx.add') {
     const acc = next.tk.find((a) => a.id === p.tai_khoan_id);
     const n = Number(p.so_tien);
     const kvnd = acc?.tien_te === 'USD' ? r1(n * rate) : n;
     const txId = p.id || nid('t');
+    const nowIso = new Date().toISOString();
+    const txsToPatch: Transaction[] = [];
     let chuyenId = '';
     if (p.doi_tac_id && (p.loai === 'chi' || p.loai === 'thu')) {
       chuyenId = 'tc_' + txId;
-      pt.ChuyenNoiBo = [
-        {
-          id: chuyenId,
-          ngay: p.ngay || today(),
-          tu_nguoi_id: p.loai === 'chi' ? next.me.id : p.doi_tac_id,
-          tu_tai_khoan_id: p.loai === 'chi' ? p.tai_khoan_id : '',
-          den_nguoi_id: p.loai === 'thu' ? next.me.id : p.doi_tac_id,
-          den_tai_khoan_id: p.loai === 'thu' ? p.tai_khoan_id : '',
-          so_tien_kvnd: kvnd,
-          trang_thai: p.skip_notify ? 'da_xac_nhan' : 'cho_xac_nhan',
-          ly_do: `thu_chi|by:${next.me.id}|to:${p.doi_tac_id}|loai:${p.loai}|tx:${txId}|dm:${p.danh_muc_id || ''}`,
-          ghi_chu: p.ghi_chu || '',
-          cap_nhat_luc: new Date().toISOString(),
-        },
-      ];
+      if (p.skip_notify) {
+        pt.ChuyenNoiBo = [
+          {
+            id: chuyenId,
+            ngay: p.ngay || today(),
+            tu_nguoi_id: p.loai === 'chi' ? next.me.id : p.doi_tac_id,
+            tu_tai_khoan_id: p.loai === 'chi' ? p.tai_khoan_id : '',
+            den_nguoi_id: p.loai === 'thu' ? next.me.id : p.doi_tac_id,
+            den_tai_khoan_id: p.loai === 'thu' ? p.tai_khoan_id : '',
+            so_tien_kvnd: kvnd,
+            trang_thai: 'da_xac_nhan',
+            ly_do: `thu_chi|by:${next.me.id}|to:${p.doi_tac_id}|loai:${p.loai}|tx:${txId}|dm:${p.danh_muc_id || ''}`,
+            ghi_chu: p.ghi_chu || '',
+            cap_nhat_luc: nowIso,
+          },
+        ];
+      } else {
+        const bLoai = p.loai === 'chi' ? 'thu' : 'chi';
+        const bAcc = getDefaultAcc(false);
+        const bDm = getDefaultDm(bLoai);
+        const bTxId = `${txId}-p`;
+        if (bAcc && bDm) {
+          txsToPatch.push({
+            id: bTxId,
+            ngay: p.ngay || today(),
+            nguoi_id: p.doi_tac_id,
+            loai: bLoai,
+            tai_khoan_id: bAcc.id,
+            tai_khoan_den_id: '',
+            danh_muc_id: bDm.id,
+            so_tien_nguyen_te: toAccNative(bAcc, kvnd),
+            so_tien_kvnd: kvnd,
+            so_tien_den: null,
+            ghi_chu: p.ghi_chu || '',
+            chuyen_id: chuyenId,
+            doi_soat_id: '',
+            la_dieu_chinh: 0,
+            trang_thai: 'ok',
+            tao_luc: nowIso,
+          });
+        }
+        pt.ChuyenNoiBo = [
+          {
+            id: chuyenId,
+            ngay: p.ngay || today(),
+            tu_nguoi_id: p.loai === 'chi' ? next.me.id : p.doi_tac_id,
+            tu_tai_khoan_id: p.loai === 'chi' ? p.tai_khoan_id : bAcc?.id || '',
+            den_nguoi_id: p.loai === 'thu' ? next.me.id : p.doi_tac_id,
+            den_tai_khoan_id: p.loai === 'thu' ? p.tai_khoan_id : bAcc?.id || '',
+            so_tien_kvnd: kvnd,
+            trang_thai: bAcc && bDm ? 'cho_doi_chieu' : 'cho_xac_nhan',
+            ly_do:
+              bAcc && bDm
+                ? `info_add|by:${next.me.id}|to:${p.doi_tac_id}|loai:${bLoai}|acc:${bAcc.id}|dm:${bDm.id}|tx:${bTxId}`
+                : `thu_chi|by:${next.me.id}|to:${p.doi_tac_id}|loai:${p.loai}|tx:${txId}|dm:${p.danh_muc_id || ''}`,
+            ghi_chu: p.ghi_chu || '',
+            cap_nhat_luc: nowIso,
+          },
+        ];
+      }
     }
     const row: Transaction = {
       id: txId,
@@ -403,9 +497,9 @@ export function demoExecute(
       doi_soat_id: p.doi_soat_id || '',
       la_dieu_chinh: 0,
       trang_thai: 'ok',
-      tao_luc: new Date().toISOString(),
+      tao_luc: nowIso,
     };
-    pt.SoGiaoDich = [row];
+    pt.SoGiaoDich = [row, ...txsToPatch];
   } else if (action === 'tx.edit') {
     const cur = next.gd.find((t) => t.id === p.id);
     if (cur) {
@@ -424,91 +518,159 @@ export function demoExecute(
           }
         }
       }
+      const nowIso = new Date().toISOString();
+      const extraTxs: Transaction[] = [];
+      const changedShared =
+        updated.ngay !== cur.ngay ||
+        Math.abs((updated.so_tien_kvnd || 0) - (cur.so_tien_kvnd || 0)) >= 0.0051 ||
+        (updated.ghi_chu || '') !== (cur.ghi_chu || '');
+
       if (cur.chuyen_id) {
         const cn = next.cn.find((x) => x.id === cur.chuyen_id);
         if (cn) {
+          const isTc = cn.ly_do.startsWith('thu_chi|') || cn.id.startsWith('tc_');
           const otherId =
             cn.tu_nguoi_id === next.me.id ? cn.den_nguoi_id : cn.tu_nguoi_id;
-          const hasPartner = next.gd.some(
+          const partnerTxs = next.gd.filter(
             (x) =>
               x.chuyen_id === cn.id &&
               x.nguoi_id === otherId &&
               x.trang_thai === 'ok'
           );
-          const nextCn = {
-            ...cn,
-            ngay: updated.ngay,
-            so_tien_kvnd: updated.so_tien_kvnd,
-            ghi_chu: updated.ghi_chu,
-            cap_nhat_luc: new Date().toISOString(),
-          };
-          if (cur.loai === 'chuyen_di' || cur.loai === 'chi') {
-            nextCn.tu_tai_khoan_id = updated.tai_khoan_id;
+
+          if (isTc && p.doi_tac_id === '') {
+            updated.chuyen_id = '';
+            partnerTxs.forEach((ptTx) => {
+              extraTxs.push({ ...ptTx, trang_thai: 'huy' });
+            });
+            pt.ChuyenNoiBo = [
+              {
+                ...cn,
+                trang_thai: partnerTxs.length ? 'cho_doi_chieu' : 'da_huy',
+                ly_do: partnerTxs.length
+                  ? `info_del|by:${next.me.id}|to:${otherId}|cu:${cur.so_tien_kvnd}|acc:${partnerTxs[0].tai_khoan_id}|tx:${partnerTxs[0].id}`
+                  : 'Đã bỏ liên kết',
+                cap_nhat_luc: nowIso,
+              },
+            ];
           } else {
-            nextCn.den_tai_khoan_id = updated.tai_khoan_id;
+            const nextCn = {
+              ...cn,
+              ngay: updated.ngay,
+              so_tien_kvnd: updated.so_tien_kvnd,
+              ghi_chu: updated.ghi_chu,
+              cap_nhat_luc: nowIso,
+            };
+            if (cur.loai === 'chuyen_di' || cur.loai === 'chi') {
+              nextCn.tu_tai_khoan_id = updated.tai_khoan_id;
+            } else {
+              nextCn.den_tai_khoan_id = updated.tai_khoan_id;
+            }
+            if (partnerTxs.length && changedShared) {
+              partnerTxs.forEach((ptTx) => {
+                const ptAcc = next.tk.find((a) => a.id === ptTx.tai_khoan_id);
+                extraTxs.push({
+                  ...ptTx,
+                  ngay: updated.ngay,
+                  so_tien_kvnd: updated.so_tien_kvnd,
+                  so_tien_nguyen_te: toAccNative(ptAcc, updated.so_tien_kvnd),
+                  ghi_chu: updated.ghi_chu,
+                });
+              });
+              nextCn.trang_thai = 'cho_doi_chieu';
+              nextCn.ly_do = `info_edit|by:${next.me.id}|to:${otherId}|cu:${cn.so_tien_kvnd}|moi:${updated.so_tien_kvnd}|acc:${partnerTxs[0].tai_khoan_id}|tx:${partnerTxs[0].id}`;
+            }
+            pt.ChuyenNoiBo = [nextCn];
           }
-          if (
-            hasPartner &&
-            (cn.trang_thai === 'da_xac_nhan' || cn.trang_thai === 'cho_doi_chieu')
-          ) {
-            nextCn.trang_thai = 'cho_doi_chieu';
-            nextCn.ly_do = `sua|by:${next.me.id}|to:${otherId}|cu:${cn.so_tien_kvnd}|moi:${updated.so_tien_kvnd}|tx:${cur.id}`;
-          }
-          pt.ChuyenNoiBo = [nextCn];
         }
       } else if (p.doi_tac_id && (cur.loai === 'chi' || cur.loai === 'thu')) {
         const cnId = 'tc_' + cur.id;
         updated.chuyen_id = cnId;
+        const bLoai = cur.loai === 'chi' ? 'thu' : 'chi';
+        const bAcc = getDefaultAcc(false);
+        const bDm = getDefaultDm(bLoai);
+        const bTxId = `${cur.id}-p`;
+        if (bAcc && bDm) {
+          extraTxs.push({
+            id: bTxId,
+            ngay: updated.ngay,
+            nguoi_id: p.doi_tac_id,
+            loai: bLoai,
+            tai_khoan_id: bAcc.id,
+            tai_khoan_den_id: '',
+            danh_muc_id: bDm.id,
+            so_tien_nguyen_te: toAccNative(bAcc, updated.so_tien_kvnd),
+            so_tien_kvnd: updated.so_tien_kvnd,
+            so_tien_den: null,
+            ghi_chu: updated.ghi_chu,
+            chuyen_id: cnId,
+            doi_soat_id: '',
+            la_dieu_chinh: 0,
+            trang_thai: 'ok',
+            tao_luc: nowIso,
+          });
+        }
         pt.ChuyenNoiBo = [
           {
             id: cnId,
             ngay: updated.ngay,
             tu_nguoi_id: cur.loai === 'chi' ? next.me.id : p.doi_tac_id,
-            tu_tai_khoan_id: cur.loai === 'chi' ? updated.tai_khoan_id : '',
+            tu_tai_khoan_id: cur.loai === 'chi' ? updated.tai_khoan_id : bAcc?.id || '',
             den_nguoi_id: cur.loai === 'thu' ? next.me.id : p.doi_tac_id,
-            den_tai_khoan_id: cur.loai === 'thu' ? updated.tai_khoan_id : '',
+            den_tai_khoan_id: cur.loai === 'thu' ? updated.tai_khoan_id : bAcc?.id || '',
             so_tien_kvnd: updated.so_tien_kvnd,
-            trang_thai: 'cho_xac_nhan',
-            ly_do: `thu_chi|by:${next.me.id}|to:${p.doi_tac_id}|loai:${cur.loai}|tx:${cur.id}|dm:${updated.danh_muc_id}`,
+            trang_thai: bAcc && bDm ? 'cho_doi_chieu' : 'cho_xac_nhan',
+            ly_do:
+              bAcc && bDm
+                ? `info_add|by:${next.me.id}|to:${p.doi_tac_id}|loai:${bLoai}|acc:${bAcc.id}|dm:${bDm.id}|tx:${bTxId}`
+                : `thu_chi|by:${next.me.id}|to:${p.doi_tac_id}|loai:${cur.loai}|tx:${cur.id}|dm:${updated.danh_muc_id}`,
             ghi_chu: updated.ghi_chu,
-            cap_nhat_luc: new Date().toISOString(),
+            cap_nhat_luc: nowIso,
           },
         ];
       }
-      pt.SoGiaoDich = [updated];
+      pt.SoGiaoDich = [updated, ...extraTxs];
     }
   } else if (action === 'tx.del') {
     const cur = next.gd.find((t) => t.id === p.id);
     if (cur) {
-      pt.SoGiaoDich = [{ ...cur, trang_thai: 'huy' }];
+      const extraTxs: Transaction[] = [];
       if (cur.chuyen_id) {
         const cn = next.cn.find((x) => x.id === cur.chuyen_id);
         if (cn && cn.trang_thai !== 'da_huy') {
           const otherId =
             cn.tu_nguoi_id === next.me.id ? cn.den_nguoi_id : cn.tu_nguoi_id;
-          const hasPartner = next.gd.some(
+          const partnerTxs = next.gd.filter(
             (x) =>
               x.chuyen_id === cn.id &&
               x.nguoi_id === otherId &&
               x.trang_thai === 'ok'
           );
-          pt.ChuyenNoiBo = [
-            hasPartner
-              ? {
-                  ...cn,
-                  trang_thai: 'cho_doi_chieu',
-                  ly_do: `xoa|by:${next.me.id}|to:${otherId}|cu:${cur.so_tien_kvnd}|moi:0|tx:${cur.id}`,
-                  cap_nhat_luc: new Date().toISOString(),
-                }
-              : {
-                  ...cn,
-                  trang_thai: 'da_huy',
-                  ly_do: 'Người tạo đã hủy',
-                  cap_nhat_luc: new Date().toISOString(),
-                },
-          ];
+          if (partnerTxs.length) {
+            partnerTxs.forEach((ptTx) => {
+              extraTxs.push({ ...ptTx, trang_thai: 'huy' });
+            });
+            pt.ChuyenNoiBo = [
+              {
+                ...cn,
+                trang_thai: 'cho_doi_chieu',
+                ly_do: `info_del|by:${next.me.id}|to:${otherId}|cu:${cur.so_tien_kvnd}|acc:${partnerTxs[0].tai_khoan_id}|tx:${partnerTxs[0].id}`,
+                cap_nhat_luc: new Date().toISOString(),
+              },
+            ];
+          } else {
+            pt.ChuyenNoiBo = [
+              {
+                ...cn,
+                trang_thai: 'da_huy',
+                ly_do: 'Người tạo đã hủy',
+                cap_nhat_luc: new Date().toISOString(),
+              },
+            ];
+          }
         }
       }
+      pt.SoGiaoDich = [{ ...cur, trang_thai: 'huy' }, ...extraTxs];
     }
   } else if (action === 'cs.set') {
     const acc = next.tk.find((a) => a.id === p.tai_khoan_id);
@@ -548,20 +710,27 @@ export function demoExecute(
         tai_khoan_id: p.tu_tai_khoan_id,
       });
     }
+    const nowIso = new Date().toISOString();
+    const bAcc = !p.skip_notify ? getDefaultAcc(true) : undefined;
     const cnRow = {
       id: p.id,
       ngay: p.ngay,
       tu_nguoi_id: next.me.id,
       tu_tai_khoan_id: p.tu_tai_khoan_id,
       den_nguoi_id: p.den_nguoi_id,
-      den_tai_khoan_id: '',
+      den_tai_khoan_id: bAcc ? bAcc.id : '',
       so_tien_kvnd: n,
-      trang_thai: (p.skip_notify ? 'da_xac_nhan' : 'cho_xac_nhan') as
-        | 'da_xac_nhan'
-        | 'cho_xac_nhan',
-      ly_do: '',
+      trang_thai: (p.skip_notify
+        ? 'da_xac_nhan'
+        : bAcc
+        ? 'cho_doi_chieu'
+        : 'cho_xac_nhan') as 'da_xac_nhan' | 'cho_doi_chieu' | 'cho_xac_nhan',
+      ly_do:
+        !p.skip_notify && bAcc
+          ? `info_add|by:${next.me.id}|to:${p.den_nguoi_id}|loai:chuyen_den|acc:${bAcc.id}|tx:${p.id}-n`
+          : '',
       ghi_chu: p.ghi_chu || '',
-      cap_nhat_luc: new Date().toISOString(),
+      cap_nhat_luc: nowIso,
     };
     const txRow: Transaction = {
       id: p.id + '-d',
@@ -579,10 +748,31 @@ export function demoExecute(
       doi_soat_id: '',
       la_dieu_chinh: 0,
       trang_thai: 'ok',
-      tao_luc: new Date().toISOString(),
+      tao_luc: nowIso,
     };
+    const txs: Transaction[] = [txRow];
+    if (!p.skip_notify && bAcc) {
+      txs.push({
+        id: p.id + '-n',
+        ngay: p.ngay,
+        nguoi_id: p.den_nguoi_id,
+        loai: 'chuyen_den',
+        tai_khoan_id: bAcc.id,
+        tai_khoan_den_id: '',
+        danh_muc_id: '',
+        so_tien_kvnd: n,
+        so_tien_nguyen_te: n,
+        so_tien_den: null,
+        ghi_chu: cnRow.ghi_chu,
+        chuyen_id: p.id,
+        doi_soat_id: '',
+        la_dieu_chinh: 0,
+        trang_thai: 'ok',
+        tao_luc: nowIso,
+      });
+    }
     pt.ChuyenNoiBo = [cnRow];
-    pt.SoGiaoDich = [txRow];
+    pt.SoGiaoDich = txs;
   } else if (action === 'cn.confirm') {
     const cn = next.cn.find((x) => x.id === p.id);
     if (cn) {
@@ -638,20 +828,27 @@ export function demoExecute(
         den_tai_khoan_id: p.den_tai_khoan_id,
       });
     }
+    const nowIso = new Date().toISOString();
+    const bAcc = !p.skip_notify ? getDefaultAcc(true) : undefined;
     const cnRow = {
       id: p.id,
       ngay,
       tu_nguoi_id: p.tu_nguoi_id,
-      tu_tai_khoan_id: '',
+      tu_tai_khoan_id: bAcc ? bAcc.id : '',
       den_nguoi_id: next.me.id,
       den_tai_khoan_id: p.den_tai_khoan_id,
       so_tien_kvnd: n,
-      trang_thai: (p.skip_notify ? 'da_xac_nhan' : 'cho_xac_nhan') as
-        | 'da_xac_nhan'
-        | 'cho_xac_nhan',
-      ly_do: '',
+      trang_thai: (p.skip_notify
+        ? 'da_xac_nhan'
+        : bAcc
+        ? 'cho_doi_chieu'
+        : 'cho_xac_nhan') as 'da_xac_nhan' | 'cho_doi_chieu' | 'cho_xac_nhan',
+      ly_do:
+        !p.skip_notify && bAcc
+          ? `info_add|by:${next.me.id}|to:${p.tu_nguoi_id}|loai:chuyen_di|acc:${bAcc.id}|tx:${p.id}-d`
+          : '',
       ghi_chu: p.ghi_chu || '',
-      cap_nhat_luc: new Date().toISOString(),
+      cap_nhat_luc: nowIso,
     };
     const txRow: Transaction = {
       id: p.id + '-n',
@@ -669,15 +866,37 @@ export function demoExecute(
       doi_soat_id: '',
       la_dieu_chinh: 0,
       trang_thai: 'ok',
-      tao_luc: new Date().toISOString(),
+      tao_luc: nowIso,
     };
+    const txs: Transaction[] = [txRow];
+    if (!p.skip_notify && bAcc) {
+      txs.push({
+        id: p.id + '-d',
+        ngay,
+        nguoi_id: p.tu_nguoi_id,
+        loai: 'chuyen_di',
+        tai_khoan_id: bAcc.id,
+        tai_khoan_den_id: '',
+        danh_muc_id: '',
+        so_tien_kvnd: n,
+        so_tien_nguyen_te: n,
+        so_tien_den: null,
+        ghi_chu: cnRow.ghi_chu,
+        chuyen_id: p.id,
+        doi_soat_id: '',
+        la_dieu_chinh: 0,
+        trang_thai: 'ok',
+        tao_luc: nowIso,
+      });
+    }
     pt.ChuyenNoiBo = [cnRow];
-    pt.SoGiaoDich = [txRow];
+    pt.SoGiaoDich = txs;
   } else if (action === 'cn.sync') {
     const cn = next.cn.find((x) => x.id === p.id);
     if (cn) {
       const mode = p.mode || 'dismiss';
       const isTc = cn.ly_do.startsWith('thu_chi|') || cn.id.startsWith('tc_');
+      const isInfo = cn.ly_do.startsWith('info_');
       const myTxs = next.gd.filter(
         (t) =>
           t.chuyen_id === cn.id &&
@@ -702,7 +921,7 @@ export function demoExecute(
           {
             ...cn,
             trang_thai: 'da_xac_nhan',
-            ly_do: isTc ? cn.ly_do : '',
+            ly_do: isInfo ? '' : isTc ? cn.ly_do : '',
             cap_nhat_luc: new Date().toISOString(),
           },
         ];
@@ -721,7 +940,7 @@ export function demoExecute(
           {
             ...cn,
             trang_thai: otherOk || myTxs.length ? 'da_xac_nhan' : 'da_huy',
-            ly_do: isTc ? cn.ly_do : '',
+            ly_do: isInfo ? '' : isTc ? cn.ly_do : '',
             cap_nhat_luc: new Date().toISOString(),
           },
         ];

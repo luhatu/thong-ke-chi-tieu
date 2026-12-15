@@ -4,7 +4,7 @@
 @layer base {
   html,
   body {
-    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, "Segoe UI", sans-serif;
     -webkit-tap-highlight-color: transparent;
     overscroll-behavior-y: none;
     overflow-x: hidden;
@@ -12,12 +12,14 @@
   }
 
   .font-num {
-    font-family: "JetBrains Mono", "Plus Jakarta Sans", monospace;
+    font-family: inherit;
     font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1;
   }
 
   .tabular-nums {
     font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1;
   }
 }
 

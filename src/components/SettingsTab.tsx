@@ -1,13 +1,12 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
-  ArrowDown,
   ArrowLeft,
   ArrowRight,
-  ArrowUp,
   Check,
   Copy,
   Eye,
   EyeOff,
+  GripVertical,
   Lock,
   Monitor,
   Moon,
@@ -83,6 +82,21 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   const [myName, setMyName] = useState(D.me.ten);
   const [rateInput, setRateInput] = useState(String(usdRate(D) || ''));
   const [copied, setCopied] = useState(false);
+
+  // Pointer-based drag & drop state (works smoothly on iPhone touch & desktop)
+  interface DragState {
+    kind: 'tk' | 'dm';
+    scopeLoai: 'chi' | 'thu';
+    level: 'main' | 'sub';
+    id: string;
+    sourceParentId: string;
+    targetParentId: string;
+    overId: string;
+    pos: 'before' | 'after';
+  }
+  const [dragState, setDragState] = useState<DragState | null>(null);
+  const dragRef = useRef<DragState | null>(null);
+  const treeContainerRef = useRef<HTMLDivElement | null>(null);
 
   const personalLink = useMemo(() => {
     if (isDemo) return '(Đang ở chế độ xem thử dữ liệu mẫu)';
@@ -271,22 +285,152 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
     );
   };
 
-  const handleReorderStep = (
-    kind: 'tk' | 'dm',
-    item: Account | Category,
-    siblings: (Account | Category)[],
-    index: number,
-    dir: -1 | 1
+  const startDrag = (
+    e: React.PointerEvent,
+    initial: DragState,
+    draggedItem: Account | Category
   ) => {
-    const newIndex = index + dir;
-    if (newIndex < 0 || newIndex >= siblings.length) return;
-    const afterId =
-      dir === -1
-        ? newIndex === 0
-          ? ''
-          : siblings[newIndex - 1].id
-        : siblings[newIndex].id;
-    handleMove(kind, item, item.parent_id || '', afterId);
+    e.preventDefault();
+    e.stopPropagation();
+    dragRef.current = initial;
+    setDragState(initial);
+
+    const onMove = (ev: PointerEvent) => {
+      const cur = dragRef.current;
+      const root = treeContainerRef.current;
+      if (!cur || !root) return;
+
+      if (cur.level === 'main') {
+        const nodes = Array.from(
+          root.querySelectorAll<HTMLElement>('[data-drag-main]')
+        );
+        let bestId = cur.overId;
+        let bestPos: 'before' | 'after' = cur.pos;
+        let bestDist = Infinity;
+
+        for (const el of nodes) {
+          const rect = el.getBoundingClientRect();
+          const mid = rect.top + rect.height / 2;
+          const dist = Math.abs(ev.clientY - mid);
+          if (ev.clientY >= rect.top && ev.clientY <= rect.bottom) {
+            bestId = el.dataset.dragMain || bestId;
+            bestPos = ev.clientY < mid ? 'before' : 'after';
+            bestDist = -1;
+            break;
+          }
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestId = el.dataset.dragMain || bestId;
+            bestPos = ev.clientY < mid ? 'before' : 'after';
+          }
+        }
+        const next: DragState = { ...cur, overId: bestId, pos: bestPos };
+        dragRef.current = next;
+        setDragState(next);
+      } else {
+        const subNodes = Array.from(
+          root.querySelectorAll<HTMLElement>('[data-drag-sub]')
+        );
+        let matched = false;
+        let nextTargetParent = cur.targetParentId;
+        let nextOverId = cur.overId;
+        let nextPos: 'before' | 'after' = cur.pos;
+
+        for (const el of subNodes) {
+          const rect = el.getBoundingClientRect();
+          if (ev.clientY >= rect.top - 4 && ev.clientY <= rect.bottom + 4) {
+            nextOverId = el.dataset.dragSub || '';
+            nextTargetParent = el.dataset.dragParent || '';
+            nextPos = ev.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+            matched = true;
+            break;
+          }
+        }
+
+        if (!matched) {
+          const groupNodes = Array.from(
+            root.querySelectorAll<HTMLElement>('[data-drop-group]')
+          );
+          for (const el of groupNodes) {
+            const rect = el.getBoundingClientRect();
+            if (ev.clientY >= rect.top && ev.clientY <= rect.bottom) {
+              nextTargetParent = el.dataset.dropGroup || cur.targetParentId;
+              nextOverId = '';
+              nextPos = 'after';
+              matched = true;
+              break;
+            }
+          }
+        }
+
+        if (matched) {
+          const next: DragState = {
+            ...cur,
+            targetParentId: nextTargetParent,
+            overId: nextOverId,
+            pos: nextPos,
+          };
+          dragRef.current = next;
+          setDragState(next);
+        }
+      }
+    };
+
+    const finish = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', finish);
+      window.removeEventListener('pointercancel', finish);
+      const cur = dragRef.current;
+      dragRef.current = null;
+      setDragState(null);
+      if (!cur) return;
+
+      if (cur.level === 'main') {
+        const allMains = (
+          cur.kind === 'tk' ? mainsTk(D) : topCats(D, cur.scopeLoai)
+        ).filter((x) => x.id !== cur.id);
+        const origMains =
+          cur.kind === 'tk' ? mainsTk(D) : topCats(D, cur.scopeLoai);
+        const origIdx = origMains.findIndex((x) => x.id === cur.id);
+        const overIdx = allMains.findIndex((x) => x.id === cur.overId);
+        if (cur.overId === cur.id || overIdx < 0) return;
+        const insertAt = cur.pos === 'before' ? overIdx : overIdx + 1;
+        if (insertAt === origIdx) return;
+        const afterId = insertAt === 0 ? '' : allMains[insertAt - 1].id;
+        handleMove(cur.kind, draggedItem, '', afterId);
+      } else {
+        const sibs = (
+          cur.kind === 'tk'
+            ? D.tk.filter((a) => a.parent_id === cur.targetParentId)
+            : D.dm.filter((d) => d.parent_id === cur.targetParentId)
+        )
+          .filter((x) => x.id !== cur.id)
+          .sort(byTT);
+
+        let insertAt = sibs.length;
+        if (cur.overId) {
+          const overIdx = sibs.findIndex((x) => x.id === cur.overId);
+          if (overIdx >= 0) {
+            insertAt = cur.pos === 'before' ? overIdx : overIdx + 1;
+          }
+        }
+        const origSibs = (
+          cur.kind === 'tk'
+            ? D.tk.filter((a) => a.parent_id === cur.sourceParentId)
+            : D.dm.filter((d) => d.parent_id === cur.sourceParentId)
+        ).sort(byTT);
+        const origIdx = origSibs.findIndex((x) => x.id === cur.id);
+        if (cur.targetParentId === cur.sourceParentId && insertAt === origIdx) {
+          return;
+        }
+        const afterId = insertAt === 0 ? '' : sibs[insertAt - 1].id;
+        handleMove(cur.kind, draggedItem, cur.targetParentId, afterId);
+      }
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', finish);
+    window.addEventListener('pointercancel', finish);
   };
 
   const handleCycleAccType = (mainAcc: Account) => {
@@ -483,7 +627,10 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         : [];
 
     return (
-      <div className="space-y-2">
+      <div
+        ref={treeContainerRef}
+        className={`space-y-2 ${dragState ? 'select-none' : ''}`}
+      >
         {/* Legend */}
         {kind === 'tk' && (
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-slate-500 dark:text-slate-400 px-1">
@@ -520,13 +667,62 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           const typeMeta =
             kind === 'tk' ? ACC_TYPE_META[loaiIdx(m as Account)] : null;
 
+          const isDraggingThisMain =
+            dragState?.level === 'main' && dragState.id === m.id;
+          const isOverThisMain =
+            dragState?.level === 'main' &&
+            dragState.overId === m.id &&
+            dragState.id !== m.id;
+          const isSubDropGroup =
+            dragState?.level === 'sub' &&
+            dragState.targetParentId === m.id &&
+            !dragState.overId;
+
           return (
             <div
               key={m.id}
-              className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden"
+              data-drag-main={m.id}
+              data-drop-group={m.id}
+              className={`bg-white dark:bg-[#182026] rounded-2xl border overflow-hidden transition-opacity ${
+                isDraggingThisMain
+                  ? 'opacity-50 border-[#EF5350]'
+                  : isSubDropGroup
+                  ? 'border-[#EF5350] ring-2 ring-[#EF5350]/30'
+                  : 'border-slate-200 dark:border-slate-800'
+              } ${
+                isOverThisMain && dragState?.pos === 'before'
+                  ? 'border-t-2 border-t-[#EF5350]'
+                  : isOverThisMain && dragState?.pos === 'after'
+                  ? 'border-b-2 border-b-[#EF5350]'
+                  : ''
+              }`}
             >
               {/* Main Row */}
-              <div className="px-2.5 sm:px-3 py-1.5 bg-slate-50/80 dark:bg-slate-900/50 flex items-center gap-1.5 border-b border-slate-100 dark:border-slate-800">
+              <div className="px-2 sm:px-3 py-1.5 bg-slate-50/80 dark:bg-slate-900/50 flex items-center gap-1.5 border-b border-slate-100 dark:border-slate-800">
+                <button
+                  type="button"
+                  onPointerDown={(e) =>
+                    startDrag(
+                      e,
+                      {
+                        kind,
+                        scopeLoai: loai,
+                        level: 'main',
+                        id: m.id,
+                        sourceParentId: '',
+                        targetParentId: '',
+                        overId: m.id,
+                        pos: 'after',
+                      },
+                      m
+                    )
+                  }
+                  aria-label="Kéo để sắp xếp nhóm"
+                  className="w-7 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 touch-none cursor-grab active:cursor-grabbing shrink-0"
+                >
+                  <GripVertical className="w-4 h-4" />
+                </button>
+
                 {kind === 'dm' ? (
                   <button
                     type="button"
@@ -541,7 +737,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                   </button>
                 ) : (
                   <span
-                    className="w-3 h-3 rounded-full ml-1 shrink-0"
+                    className="w-3 h-3 rounded-full shrink-0"
                     style={{ backgroundColor: color }}
                   />
                 )}
@@ -579,28 +775,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                 )}
 
                 <div className="flex items-center gap-0.5 shrink-0">
-                  <button
-                    type="button"
-                    disabled={mainIdx === 0}
-                    onClick={() =>
-                      handleReorderStep(kind, m, mains, mainIdx, -1)
-                    }
-                    aria-label="Lên"
-                    className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:bg-slate-200/60 dark:hover:bg-slate-800 disabled:opacity-25 cursor-pointer"
-                  >
-                    <ArrowUp className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={mainIdx === mains.length - 1}
-                    onClick={() =>
-                      handleReorderStep(kind, m, mains, mainIdx, 1)
-                    }
-                    aria-label="Xuống"
-                    className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:bg-slate-200/60 dark:hover:bg-slate-800 disabled:opacity-25 cursor-pointer"
-                  >
-                    <ArrowDown className="w-3.5 h-3.5" />
-                  </button>
                   {!kids.length && mainIdx > 0 && (
                     <button
                       type="button"
@@ -672,7 +846,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
 
               {/* Sub-items */}
               <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                {kids.map((k, kidIdx) => {
+                {kids.map((k) => {
                   const isHidden =
                     kind === 'tk'
                       ? (k as Account).trang_thai === 'an'
@@ -682,11 +856,52 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                       ? usedTk(D, q, k.id)
                       : usedDm(D, q, k.id);
 
+                  const isDraggingThisSub =
+                    dragState?.level === 'sub' && dragState.id === k.id;
+                  const isOverThisSub =
+                    dragState?.level === 'sub' &&
+                    dragState.overId === k.id &&
+                    dragState.id !== k.id;
+
                   return (
                     <div
                       key={k.id}
-                      className="px-2.5 sm:px-3 py-1 pl-5 sm:pl-7 flex items-center gap-1.5"
+                      data-drag-sub={k.id}
+                      data-drag-parent={m.id}
+                      className={`px-2 sm:px-3 py-1 pl-4 sm:pl-6 flex items-center gap-1.5 transition-opacity ${
+                        isDraggingThisSub ? 'opacity-45 bg-rose-50/60 dark:bg-rose-950/20' : ''
+                      } ${
+                        isOverThisSub && dragState?.pos === 'before'
+                          ? 'border-t-2 border-t-[#EF5350]'
+                          : isOverThisSub && dragState?.pos === 'after'
+                          ? 'border-b-2 border-b-[#EF5350]'
+                          : ''
+                      }`}
                     >
+                      <button
+                        type="button"
+                        onPointerDown={(e) =>
+                          startDrag(
+                            e,
+                            {
+                              kind,
+                              scopeLoai: loai,
+                              level: 'sub',
+                              id: k.id,
+                              sourceParentId: m.id,
+                              targetParentId: m.id,
+                              overId: k.id,
+                              pos: 'after',
+                            },
+                            k
+                          )
+                        }
+                        aria-label="Kéo để sắp xếp"
+                        className="w-7 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 touch-none cursor-grab active:cursor-grabbing shrink-0"
+                      >
+                        <GripVertical className="w-4 h-4" />
+                      </button>
+
                       <input
                         type="text"
                         size={1}
@@ -705,7 +920,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                           if (e.key === 'Enter')
                             (e.target as HTMLInputElement).blur();
                         }}
-                        className={`flex-1 min-w-0 w-full text-[15px] font-medium bg-transparent px-1.5 h-7 rounded-lg focus:outline-none focus:bg-slate-50 dark:focus:bg-slate-800 ${
+                        className={`flex-1 min-w-0 w-full text-[15px] font-medium bg-transparent px-1 h-8 rounded-lg focus:outline-none focus:bg-slate-50 dark:focus:bg-slate-800 ${
                           isHidden
                             ? 'line-through opacity-50 text-slate-400'
                             : 'text-slate-800 dark:text-slate-100'
@@ -716,7 +931,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                         <button
                           type="button"
                           onClick={() => handleToggleCurrency(k as Account)}
-                          className={`h-7 px-2.5 rounded-md text-[13px] font-bold border cursor-pointer ${
+                          className={`h-7 px-2.5 rounded-md text-[13px] font-bold border cursor-pointer shrink-0 ${
                             (k as Account).tien_te === 'USD'
                               ? 'border-amber-400 text-amber-600 dark:text-amber-400'
                               : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
@@ -727,28 +942,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                       )}
 
                       <div className="flex items-center gap-0.5 shrink-0">
-                        <button
-                          type="button"
-                          disabled={kidIdx === 0}
-                          onClick={() =>
-                            handleReorderStep(kind, k, kids, kidIdx, -1)
-                          }
-                          aria-label="Lên"
-                          className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-25 cursor-pointer"
-                        >
-                          <ArrowUp className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={kidIdx === kids.length - 1}
-                          onClick={() =>
-                            handleReorderStep(kind, k, kids, kidIdx, 1)
-                          }
-                          aria-label="Xuống"
-                          className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-25 cursor-pointer"
-                        >
-                          <ArrowDown className="w-3.5 h-3.5" />
-                        </button>
                         <button
                           type="button"
                           onClick={() =>

@@ -294,6 +294,7 @@ function AppInner() {
   const flush = useCallback(async () => {
     if (flushingRef.current || !secretKey || isDemo) return;
     flushingRef.current = true;
+    let flushedAny = false;
     try {
       while (qRef.current.length > 0) {
         const currentQ = qRef.current;
@@ -304,6 +305,7 @@ function AppInner() {
             item.a,
             item.p
           );
+          flushedAny = true;
           const remaining = qRef.current.slice(1);
           persistQ(remaining);
           setOffline(false);
@@ -328,10 +330,13 @@ function AppInner() {
           await reloadBoot(true);
         }
       }
+      if (flushedAny && qRef.current.length === 0) {
+        loadBcNet();
+      }
     } finally {
       flushingRef.current = false;
     }
-  }, [secretKey, isDemo, showToast, reloadBoot]);
+  }, [secretKey, isDemo, showToast, reloadBoot, loadBcNet]);
 
   // Initial boot + online/visibility/polling listeners
   useEffect(() => {
@@ -496,7 +501,7 @@ function AppInner() {
         showToast(
           p.skipNotify
             ? `Đã ghi nhận ${fmt(p.amt)}k từ ${uname(D, uid)} (đã khớp).`
-            : `Đã ghi nhận ${fmt(p.amt)}k từ ${uname(D, uid)}.`,
+            : `Đã ghi nhận ${fmt(p.amt)}k từ ${uname(D, uid)} & đồng bộ bên ${uname(D, uid)}.`,
           'ok'
         );
         loadBcNet();
@@ -520,7 +525,7 @@ function AppInner() {
         showToast(
           p.skipNotify
             ? `Đã ghi chuyển ${fmt(p.amt)}k cho ${uname(D, uid)} (đã khớp).`
-            : `Đã chuyển ${fmt(p.amt)}k, chờ ${uname(D, uid)} nhận.`,
+            : `Đã chuyển ${fmt(p.amt)}k & tự ghi bên ${uname(D, uid)}.`,
           'ok'
         );
         loadBcNet();
@@ -822,6 +827,7 @@ function AppInner() {
             <TransactionsTab
               D={D}
               q={q}
+              bcData={bcData}
               month={month}
               who={who}
               pendingCnCount={pendingCnCount}
@@ -892,7 +898,7 @@ function AppInner() {
                       ? 'Đã cập nhật giao dịch theo người kia.'
                       : syncMode === 'delete_mine'
                       ? 'Đã xóa khoản chuyển của bạn.'
-                      : 'Đã đánh dấu chốt khớp.',
+                      : 'Đã xác nhận đã hiểu.',
                     'ok'
                   );
                   reloadBoot(true);
