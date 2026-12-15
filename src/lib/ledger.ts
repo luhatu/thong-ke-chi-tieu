@@ -6,7 +6,7 @@ import {
   QueueItem,
   Transaction,
 } from '../types';
-import { ACC_TYPE_META, CAT_PALETTE, r1, r2, vnDay } from './format';
+import { ACC_TYPE_META, CAT_PALETTE, r1, vnDay } from './format';
 
 export const tt = (r: { thu_tu: number | null }) =>
   r.thu_tu === null || r.thu_tu === undefined ? 1e6 : r.thu_tu;
@@ -95,12 +95,8 @@ export const topCats = (D: BootData, loai: 'chi' | 'thu') =>
     .filter((d) => d.loai === loai && !d.parent_id && !d.he_thong)
     .sort(byTT);
 
-export function usdRate(D: BootData): number {
-  let best: { ngay: string; kvnd_moi_don_vi: number } | null = null;
-  for (const t of D.tg) {
-    if (t.tien_te === 'USD' && (!best || t.ngay >= best.ngay)) best = t;
-  }
-  return best ? best.kvnd_moi_don_vi : 0;
+export function usdRate(_D: BootData): number {
+  return 1;
 }
 
 export const usedTk = (D: BootData, q: QueueItem[], id: string) =>
@@ -121,9 +117,7 @@ export function viewGd(D: BootData, q: QueueItem[]): Transaction[] {
     const p = it.p;
     if (it.a === 'tx.add') {
       if (idx.has(p.id)) continue;
-      const acc = accById(D, p.tai_khoan_id);
       const n = +p.so_tien;
-      const rate = acc && acc.tien_te === 'USD' ? usdRate(D) : 1;
       idx.set(p.id, rows.length);
       rows.push({
         id: p.id,
@@ -134,7 +128,7 @@ export function viewGd(D: BootData, q: QueueItem[]): Transaction[] {
         tai_khoan_den_id: p.tai_khoan_den_id || '',
         danh_muc_id: p.danh_muc_id || '',
         so_tien_nguyen_te: n,
-        so_tien_kvnd: r1(n * rate),
+        so_tien_kvnd: r1(n),
         so_tien_den: p.so_tien_den ?? (p.loai === 'chuyen' ? n : null),
         ghi_chu: p.ghi_chu || '',
         trang_thai: 'ok',
@@ -154,13 +148,9 @@ export function viewGd(D: BootData, q: QueueItem[]): Transaction[] {
       );
       if (p.so_tien !== undefined) {
         o.so_tien_nguyen_te = +p.so_tien;
-        const a = accById(D, o.tai_khoan_id);
-        o.so_tien_kvnd = r1(
-          +p.so_tien * (a && a.tien_te === 'USD' ? usdRate(D) : 1)
-        );
+        o.so_tien_kvnd = r1(+p.so_tien);
         if (o.loai === 'chuyen' && p.so_tien_den === undefined) {
-          const den = accById(D, o.tai_khoan_den_id);
-          if (a && den && a.tien_te === den.tien_te) o.so_tien_den = +p.so_tien;
+          o.so_tien_den = +p.so_tien;
         }
       }
       if (p.so_tien_den !== undefined) o.so_tien_den = p.so_tien_den;
@@ -173,8 +163,7 @@ export function viewGd(D: BootData, q: QueueItem[]): Transaction[] {
   return rows;
 }
 
-export const rnd = (a: Account, n: number) =>
-  a.tien_te === 'USD' ? r2(n) : r1(n);
+export const rnd = (_a: Account, n: number) => r1(n);
 
 export const dispNat = (_a: Account, nat: number) => nat;
 
@@ -222,7 +211,7 @@ export function viewCs(D: BootData, q: QueueItem[]): Checkpoint[] {
         ngay: p.ngay,
         chot_luc: m.get(p.id)?.chot_luc || new Date(it.t).toISOString(),
         so_nguyen_te: rnd(a, p.so_du),
-        ty_gia: a.tien_te === 'USD' ? usdRate(D) || 1 : 1,
+        ty_gia: 1,
         _p: true,
       });
     } else if (it.a === 'cs.del') {
@@ -267,7 +256,6 @@ export function computeLedger(D: BootData, q: QueueItem[]): LedgerResult {
   const props: PropRow[] = [];
   const nones: { a: Account }[] = [];
   const liveBalanceByAcc: Record<string, { co: boolean; nat: number; kvnd: number }> = {};
-  const rate = usdRate(D) || 1;
 
   const cmp = (a: Checkpoint, b: Checkpoint) =>
     a.ngay < b.ngay
@@ -298,7 +286,7 @@ export function computeLedger(D: BootData, q: QueueItem[]): LedgerResult {
         liveBalanceByAcc[a.id] = {
           co: true,
           nat,
-          kvnd: r1(nat * (a.tien_te === 'USD' ? rate : 1)),
+          kvnd: nat,
         };
       } else {
         liveBalanceByAcc[a.id] = { co: false, nat: 0, kvnd: 0 };
@@ -335,7 +323,7 @@ export function computeLedger(D: BootData, q: QueueItem[]): LedgerResult {
     liveBalanceByAcc[a.id] = {
       co: true,
       nat: curNat,
-      kvnd: r1(curNat * (a.tien_te === 'USD' ? rate : 1)),
+      kvnd: curNat,
     };
 
     if (mv !== 0) {
@@ -444,7 +432,7 @@ export function accountRunningBalances(
 
 export const defAcc = (D: BootData) => {
   const l = myAccs(D);
-  return (l.find((a) => a.phia === 'tai_san' && a.tien_te === 'VND') || l[0])?.id || '';
+  return (l.find((a) => a.phia === 'tai_san') || l[0])?.id || '';
 };
 
 export const catOk = (D: BootData, id: string, loai: 'chi' | 'thu') => {
@@ -452,11 +440,7 @@ export const catOk = (D: BootData, id: string, loai: 'chi' | 'thu') => {
   return !!d && d.loai === loai && !d.an && !d.he_thong;
 };
 
-export const needAmt2 = (D: BootData, from: string, to: string) => {
-  const a = accById(D, from);
-  const b = to && !to.startsWith('u:') ? accById(D, to) : null;
-  return !!(a && b && a.tien_te !== b.tien_te);
-};
+export const needAmt2 = (_D: BootData, _from: string, _to: string) => false;
 
 export interface CnNotificationMeta {
   kind:
@@ -594,15 +578,8 @@ export function getPendingCnForUser(D: BootData, uid: string): PendingCnItem[] {
   return out.sort((a, b) => (b.cn.cap_nhat_luc || b.cn.ngay).localeCompare(a.cn.cap_nhat_luc || a.cn.ngay));
 }
 
-export function usdRateAtDate(D: BootData, cutoffDate: string): number {
-  let best: { ngay: string; kvnd_moi_don_vi: number } | null = null;
-  let earliest: { ngay: string; kvnd_moi_don_vi: number } | null = null;
-  for (const t of D.tg) {
-    if (t.tien_te !== 'USD') continue;
-    if (!earliest || t.ngay < earliest.ngay) earliest = t;
-    if (t.ngay <= cutoffDate && (!best || t.ngay >= best.ngay)) best = t;
-  }
-  return (best || earliest)?.kvnd_moi_don_vi || 0;
+export function usdRateAtDate(_D: BootData, _cutoffDate: string): number {
+  return 1;
 }
 
 export function balanceAtDate(
@@ -634,7 +611,6 @@ export function balanceAtDate(
   const cps = viewCs(D, q)
     .filter((c) => c.tai_khoan_id === acc.id)
     .sort(cmp);
-  const rate = acc.tien_te === 'USD' ? usdRateAtDate(D, cutoffDate) || 1 : 1;
 
   const cpsBefore = cps.filter((c) => c.ngay <= cutoffDate);
   if (cpsBefore.length) {
@@ -644,7 +620,7 @@ export function balanceAtDate(
       if (!inRange(t, cp) && t.ngay <= cutoffDate) nat += tacDong(t, acc.id);
     });
     nat = rnd(acc, nat);
-    return { co: true, nat, kvnd: r1(nat * rate) };
+    return { co: true, nat, kvnd: nat };
   }
 
   const md = txs.find((t) => t.loai === 'mo_dau');
@@ -654,7 +630,7 @@ export function balanceAtDate(
       if (t.ngay <= cutoffDate) nat += tacDong(t, acc.id);
     });
     nat = rnd(acc, nat);
-    return { co: true, nat, kvnd: r1(nat * rate) };
+    return { co: true, nat, kvnd: nat };
   }
 
   if (cps.length && txs.some((t) => t.ngay <= cutoffDate)) {
@@ -664,7 +640,7 @@ export function balanceAtDate(
       if (t.ngay > cutoffDate && inRange(t, firstCp)) nat -= tacDong(t, acc.id);
     });
     nat = rnd(acc, nat);
-    return { co: true, nat, kvnd: r1(nat * rate) };
+    return { co: true, nat, kvnd: nat };
   }
 
   return { co: false, nat: 0, kvnd: 0 };

@@ -177,12 +177,12 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                 const row = monthBc!.tai_khoan.find(
                   (r) => r.id === a.id && r.nguoi_id === u.id
                 );
-                if (row && row.kvnd !== null && row.nat !== null) {
+                if (row && row.nat !== null) {
                   userBals.push({
                     userId: u.id,
                     userName: u.ten,
                     nat: row.nat,
-                    kvnd: row.kvnd,
+                    kvnd: r1(row.nat),
                   });
                 }
               }

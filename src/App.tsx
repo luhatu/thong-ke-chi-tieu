@@ -274,7 +274,7 @@ function AppInner() {
       if (isDemo) {
         setBcByMonth((prev) => ({
           ...prev,
-          [ym]: { ngay: cutoffDate, tai_khoan: [], ty_gia_usd: 25.5 },
+          [ym]: { ngay: cutoffDate, tai_khoan: [], ty_gia_usd: 1 },
         }));
         return;
       }

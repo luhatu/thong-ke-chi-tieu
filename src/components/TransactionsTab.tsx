@@ -103,8 +103,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
     () => (effectiveAccId ? accById(D, effectiveAccId) : undefined),
     [D, effectiveAccId]
   );
-  const roundFiltered = (n: number) =>
-    filteredAcc?.tien_te === 'USD' ? r2(n) : r1(n);
+  const roundFiltered = (n: number) => r1(n);
 
   const topCatsAll = useMemo(
     () =>

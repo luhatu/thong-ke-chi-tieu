@@ -166,7 +166,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
       bcData.tai_khoan.forEach((row) => {
         if (who === 'me' && row.nguoi_id !== D.me.id) return;
         // For current user, prefer optimistic live balance so local changes reflect immediately
-        let kvnd = row.kvnd;
+        let kvnd = row.nat === null ? null : r1(row.nat);
         if (row.nguoi_id === D.me.id && ledger.liveBalanceByAcc[row.id]) {
           const live = ledger.liveBalanceByAcc[row.id];
           kvnd = live.co ? live.kvnd : null;
@@ -279,10 +279,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
     return map;
   }, [D, q, activeAcc, who, activeAccTxs, ledger.liveBalanceByAcc, bcData]);
 
-  const vndOpenAccs = useMemo(
-    () => openAccs.filter((a) => a.tien_te === 'VND'),
-    [openAccs]
-  );
+  const vndOpenAccs = openAccs;
 
   const getUserBalancesForAcc = (a: Account) => {
     const users = D.users.filter(

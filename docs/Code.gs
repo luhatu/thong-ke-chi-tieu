@@ -247,15 +247,12 @@ function taiKhoanMo_() {
   });
   return out;
 }
-function taiKhoanMacDinhCua_(uid, chiVnd) {
+function taiKhoanMacDinhCua_(uid) {
   var open = taiKhoanMo_();
   for (var i = 0; i < open.length; i++) {
-    if (open[i].phia === 'tai_san' && open[i].tien_te === 'VND') return open[i];
+    if (open[i].phia === 'tai_san') return open[i];
   }
-  for (var j = 0; j < open.length; j++) {
-    if (open[j].tien_te === 'VND') return open[j];
-  }
-  return (!chiVnd && open.length) ? open[0] : null;
+  return open.length ? open[0] : null;
 }
 function danhMucMacDinh_(loai) {
   var all = dong_('DanhMuc');
@@ -270,28 +267,17 @@ function danhMucMacDinh_(loai) {
   var sys = all.filter(function (d) { return d.loai === loai; });
   return sys.length ? sys[0] : null;
 }
-function quyDoiVeTk_(acc, kvnd, ngay) {
-  if (!acc || acc.tien_te !== 'USD') return r1_(kvnd);
-  var rate = 1;
-  try { rate = tyGiaUsd_(ngay); } catch (e) { rate = 1; }
-  return rate > 0 ? r2_(kvnd / rate) : r2_(kvnd);
+function quyDoiVeTk_(_acc, kvnd) {
+  return r1_(kvnd);
 }
-function tyGiaUsd_(ngayGioiHan) {
-  var rows = dong_('TyGia'), best = null, earliest = null;
-  for (var i = 0; i < rows.length; i++) {
-    if (rows[i].tien_te !== 'USD') continue;
-    if (!earliest || rows[i].ngay < earliest.ngay) earliest = rows[i];
-    if ((!ngayGioiHan || rows[i].ngay <= ngayGioiHan) && (!best || rows[i].ngay >= best.ngay)) best = rows[i];
-  }
-  var pick = best || earliest;
-  if (!pick || !(pick.kvnd_moi_don_vi > 0)) throw loiHopLe_('Chưa có tỷ giá USD. Vào TK › Khác để đặt.');
-  return pick.kvnd_moi_don_vi;
+function tyGiaUsd_() {
+  return 1;
 }
-function sangKvnd_(acc, nguyenTe) {
-  return acc.tien_te === 'USD' ? r1_(nguyenTe * tyGiaUsd_()) : nguyenTe;
+function sangKvnd_(_acc, nguyenTe) {
+  return r1_(nguyenTe);
 }
-function lamTronTheoTien_(acc, n) {
-  return acc.tien_te === 'USD' ? r2_(n) : r1_(n);
+function lamTronTheoTien_(_acc, n) {
+  return r1_(n);
 }
 function danhMucHopLe_(id, loai, giuNeuGiongCu) {
   var d = tim_('DanhMuc', id);
@@ -365,44 +351,44 @@ function moDauCuaTk_(accId, uid) {
 // Số dư hiện tại theo sổ: { co, nat (nguyên tệ, dấu theo tài sản), rate }
 function soDuHienTai_(acc, uid, ngayGioiHan) {
   var cps = diemChot_(acc.id, uid);
-  var txs = txCuaTk_(acc.id, uid), nat, rate;
+  var txs = txCuaTk_(acc.id, uid), nat;
   if (ngayGioiHan) {
     var cpsBefore = cps.filter(function (c) { return c.ngay <= ngayGioiHan; });
     if (cpsBefore.length) {
       var cp = cpsBefore[cpsBefore.length - 1];
-      nat = cp.nat; rate = cp.rate;
+      nat = cp.nat;
       txs.forEach(function (t) {
         if (!trongKhoang_(t, cp) && t.ngay <= ngayGioiHan) nat += tacDong_(t, acc.id);
       });
-      return { co: true, nat: lamTronTheoTien_(acc, nat), rate: acc.tien_te === 'USD' ? rate : 1 };
+      return { co: true, nat: lamTronTheoTien_(acc, nat), rate: 1 };
     }
     var mdAt = moDauCuaTk_(acc.id, uid);
     if (mdAt && mdAt.ngay <= ngayGioiHan) {
-      nat = 0; rate = acc.tien_te === 'USD' && mdAt.so_tien_nguyen_te ? Math.abs(mdAt.so_tien_kvnd / mdAt.so_tien_nguyen_te) : 1;
+      nat = 0;
       txs.forEach(function (t) { if (t.ngay <= ngayGioiHan) nat += tacDong_(t, acc.id); });
-      return { co: true, nat: lamTronTheoTien_(acc, nat), rate: acc.tien_te === 'USD' ? rate : 1 };
+      return { co: true, nat: lamTronTheoTien_(acc, nat), rate: 1 };
     }
     if (cps.length && txs.some(function (t) { return t.ngay <= ngayGioiHan; })) {
       var firstCp = cps[0];
-      nat = firstCp.nat; rate = firstCp.rate;
+      nat = firstCp.nat;
       txs.forEach(function (t) {
         if (t.ngay > ngayGioiHan && trongKhoang_(t, firstCp)) nat -= tacDong_(t, acc.id);
       });
-      return { co: true, nat: lamTronTheoTien_(acc, nat), rate: acc.tien_te === 'USD' ? rate : 1 };
+      return { co: true, nat: lamTronTheoTien_(acc, nat), rate: 1 };
     }
     return { co: false, nat: null, rate: null };
   }
   var last = cps.length ? cps[cps.length - 1] : null;
   if (last) {
     txs = txs.filter(function (t) { return !trongKhoang_(t, last); });
-    nat = last.nat; rate = last.rate;
+    nat = last.nat;
   } else {
     var md = moDauCuaTk_(acc.id, uid);
     if (!md) return { co: false, nat: null, rate: null };
-    nat = 0; rate = acc.tien_te === 'USD' && md.so_tien_nguyen_te ? Math.abs(md.so_tien_kvnd / md.so_tien_nguyen_te) : 1;
+    nat = 0;
   }
   txs.forEach(function (t) { nat += tacDong_(t, acc.id); });
-  return { co: true, nat: lamTronTheoTien_(acc, nat), rate: acc.tien_te === 'USD' ? rate : 1 };
+  return { co: true, nat: lamTronTheoTien_(acc, nat), rate: 1 };
 }
 function daNo_(acc) { return acc.phia === 'no'; }
 
@@ -451,8 +437,6 @@ function dungSet_() {
 // Số dư hiện tại (hoặc tại thời điểm p.ngay) của từng (tài khoản × người ghi), dùng cho báo cáo tài sản
 function actBcNet_(me, p) {
   var ngay = (p && p.ngay && ngayHopLe_(p.ngay)) ? p.ngay : '';
-  var rate = null;
-  try { rate = tyGiaUsd_(ngay); } catch (e) { rate = null; }
   var users = dong_('NguoiDung').filter(function (u) { return u.trang_thai === 'hoat_dong'; });
   var allAccs = dong_('TaiKhoan').filter(function (a) { return !!a.parent_id; });
   var mains = sapTheoThuTu_(dong_('TaiKhoan').filter(function (a) { return !a.parent_id; }));
@@ -466,7 +450,7 @@ function actBcNet_(me, p) {
     var hasAnyBal = false;
     users.forEach(function (u) {
       var s = soDuHienTai_(a, u.id, ngay);
-      var kvnd = !s.co ? null : r1_(s.nat * (a.tien_te === 'USD' ? (rate || s.rate || 1) : 1));
+      var kvnd = !s.co ? null : r1_(s.nat);
       if (s.co && Math.abs(s.nat || 0) > 0.0001) hasAnyBal = true;
       rowsForAcc.push({ id: a.id, nguoi_id: u.id, phia: a.phia, parent_id: a.parent_id, tien_te: a.tien_te, nat: !s.co ? null : s.nat, kvnd: kvnd });
     });
@@ -474,7 +458,7 @@ function actBcNet_(me, p) {
       out = out.concat(rowsForAcc);
     }
   });
-  var res = { tai_khoan: out, ty_gia_usd: rate };
+  var res = { tai_khoan: out, ty_gia_usd: 1 };
   if (ngay) res.ngay = ngay;
   return res;
 }
@@ -486,9 +470,6 @@ function dungGiaoDich_(me, inp, cu) {
   if (['chi', 'thu', 'chuyen', 'chuyen_di', 'chuyen_den'].indexOf(loai) < 0) throw loiHopLe_('Loại giao dịch không hợp lệ.');
   var ngay = kiemTraNgay_(inp.ngay);
   var acc = taiKhoanCuaToi_(me, inp.tai_khoan_id);
-  if ((loai === 'chuyen_di' || loai === 'chuyen_den') && acc.tien_te !== 'VND') {
-    throw loiHopLe_('Chuyển cho người kia chỉ dùng tài khoản VND.');
-  }
   var n = so_(inp.so_tien, '');
   if (!(n > 0)) throw loiHopLe_('Số tiền phải lớn hơn 0.');
   n = lamTronTheoTien_(acc, n);
@@ -503,13 +484,7 @@ function dungGiaoDich_(me, inp, cu) {
     if (inp.tai_khoan_den_id === acc.id) throw loiHopLe_('Tài khoản đi và đến phải khác nhau.');
     var den = taiKhoanCuaToi_(me, inp.tai_khoan_den_id);
     o.tai_khoan_den_id = den.id;
-    if (den.tien_te === acc.tien_te) {
-      o.so_tien_den = n;
-    } else {
-      var nd = so_(inp.so_tien_den, 'nhận');
-      if (!(nd > 0)) throw loiHopLe_('Nhập số tiền nhận (' + den.tien_te + ').');
-      o.so_tien_den = lamTronTheoTien_(den, nd);
-    }
+    o.so_tien_den = n;
   } else if (loai === 'chi' || loai === 'thu') {
     var giuCu = !!cu && cu.danh_muc_id === inp.danh_muc_id;
     danhMucHopLe_(inp.danh_muc_id, loai, giuCu);
@@ -784,7 +759,6 @@ function actCnAdd_(me, p, vt) {
   if (!den || den.trang_thai !== 'hoat_dong' || den.id === me.id) throw loiHopLe_('Người nhận không hợp lệ.');
   var ngay = kiemTraNgay_(p.ngay);
   var acc = taiKhoanCuaToi_(me, p.tu_tai_khoan_id);
-  if (acc.tien_te !== 'VND') throw loiHopLe_('Chuyển cho người kia chỉ dùng tài khoản VND.');
   var n = r1_(so_(p.so_tien, ''));
   if (!(n > 0)) throw loiHopLe_('Số tiền phải lớn hơn 0.');
   var cns = dong_('ChuyenNoiBo');
@@ -831,7 +805,6 @@ function actCnConfirm_(me, p, vt) {
   if (cn.trang_thai === 'da_huy') throw loiHopLe_('Khoản chuyển này đã bị hủy.');
   var accId = p.den_tai_khoan_id || p.tai_khoan_id;
   var acc = taiKhoanCuaToi_(me, accId);
-  if (acc.tien_te !== 'VND') throw loiHopLe_('Chọn tài khoản VND để chốt khớp.');
   var ngay = cn.ngay || homNay_();
   var isTc = (cn.ly_do || '').indexOf('thu_chi|') === 0 || cn.id.indexOf('tc_') === 0;
   var isDen = cn.den_nguoi_id === me.id;
@@ -893,7 +866,6 @@ function actCnReceive_(me, p, vt) {
   if (!tu || tu.trang_thai !== 'hoat_dong' || tu.id === me.id) throw loiHopLe_('Người gửi không hợp lệ.');
   var ngay = kiemTraNgay_(p.ngay);
   var acc = taiKhoanCuaToi_(me, p.den_tai_khoan_id);
-  if (acc.tien_te !== 'VND') throw loiHopLe_('Nhận từ người kia chỉ dùng tài khoản VND.');
   var n = r1_(so_(p.so_tien, ''));
   if (!(n > 0)) throw loiHopLe_('Số tiền phải lớn hơn 0.');
   var cns = dong_('ChuyenNoiBo');
@@ -1012,7 +984,7 @@ function actTkAdd_(me, p, vt) {
   var ten = chuoi_(p.ten, 40);
   if (!ten) throw loiHopLe_('Nhập tên tài khoản.');
   if (trungTenTk_(ten, parent.id, '')) throw loiHopLe_('Đã có tài khoản tên "' + ten + '" trong nhóm này.');
-  var tien = p.tien_te === 'USD' ? 'USD' : 'VND';
+  var tien = 'VND';
   var acc = themDong_('TaiKhoan', {
     id: p.id, parent_id: parent.id, nguoi_id: '', phia: parent.phia, ten: ten, tien_te: tien,
     chenh_lech_mac_dinh: '', trang_thai: 'mo', thu_tu: thuTuCuoi_(conCua_(parent.id))
@@ -1069,7 +1041,7 @@ function actTkHide_(me, p, vt) {
       if (u.trang_thai !== 'hoat_dong') return;
       var s = soDuHienTai_(a, u.id);
       if (s.co && Math.abs(s.nat) > 0.0001) {
-        throw loiHopLe_('Số dư của ' + u.ten + ' còn ' + Math.abs(s.nat) + (a.tien_te === 'USD' ? ' USD' : ' kVND') + ', chưa ẩn được. Chuyển hết đi rồi chốt số dư lại.');
+        throw loiHopLe_('Số dư của ' + u.ten + ' còn ' + Math.abs(s.nat) + ', chưa ẩn được. Chuyển hết đi rồi chốt số dư lại.');
       }
     });
     datVaTrang_(vt, 'TaiKhoan', suaDong_('TaiKhoan', a, { trang_thai: 'an' }));
@@ -1244,9 +1216,8 @@ function ghiChot_(me, p, vt) {
   var ngay = kiemTraNgay_(p.ngay);
   var nhap = so_(p.so_du, 'số dư');
   var nat = lamTronTheoTien_(a, nhap), rate = 1;
-  if (a.tien_te === 'USD') { try { rate = tyGiaUsd_(); } catch (e) { rate = 1; } }
   var now = bayGio_();
-  var ct = { tai_khoan_id: a.id, so_du_ky_vong: 0, so_du_thuc_te: r1_(nat * rate), so_nguyen_te: nat, ty_gia: rate, chenh_lech: 0 };
+  var ct = { tai_khoan_id: a.id, so_du_ky_vong: 0, so_du_thuc_te: nat, so_nguyen_te: nat, ty_gia: 1, chenh_lech: 0 };
   var ds = tim_('DoiSoat', p.id), c = null;
   if (ds) {
     if (ds.nguoi_id !== me.id) throw loiHopLe_('Mã đã tồn tại.');

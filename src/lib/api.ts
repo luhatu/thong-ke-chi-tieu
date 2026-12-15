@@ -196,16 +196,15 @@ export function createDemoBootData(): BootData {
       { id: 'g_nganhang', parent_id: '', nguoi_id: '', phia: 'tai_san', ten: 'Ngân hàng, ví', tien_te: '', chenh_lech_mac_dinh: 'chi_chua_ro', trang_thai: 'mo', thu_tu: 2 },
       { id: 'g_tietkiem', parent_id: '', nguoi_id: '', phia: 'tai_san', ten: 'Tiết kiệm', tien_te: '', chenh_lech_mac_dinh: 'lai_tiet_kiem', trang_thai: 'mo', thu_tu: 3 },
       { id: 'g_no', parent_id: '', nguoi_id: '', phia: 'no', ten: 'Thẻ tín dụng', tien_te: '', chenh_lech_mac_dinh: 'chi_chua_ro', trang_thai: 'mo', thu_tu: 4 },
-      { id: 'a_vnd', parent_id: 'g_tienmat', nguoi_id: '', phia: 'tai_san', ten: 'Ví VND', tien_te: 'VND', chenh_lech_mac_dinh: '', trang_thai: 'mo', thu_tu: 1 },
-      { id: 'a_usd', parent_id: 'g_tienmat', nguoi_id: '', phia: 'tai_san', ten: 'Ví USD', tien_te: 'USD', chenh_lech_mac_dinh: '', trang_thai: 'mo', thu_tu: 2 },
+      { id: 'a_vnd', parent_id: 'g_tienmat', nguoi_id: '', phia: 'tai_san', ten: 'Tiền mặt', tien_te: 'VND', chenh_lech_mac_dinh: '', trang_thai: 'mo', thu_tu: 1 },
       { id: 'a_vcb', parent_id: 'g_nganhang', nguoi_id: '', phia: 'tai_san', ten: 'VCB', tien_te: 'VND', chenh_lech_mac_dinh: '', trang_thai: 'mo', thu_tu: 1 },
       { id: 'a_acb', parent_id: 'g_nganhang', nguoi_id: '', phia: 'tai_san', ten: 'ACB', tien_te: 'VND', chenh_lech_mac_dinh: '', trang_thai: 'mo', thu_tu: 2 },
       { id: 'a_tk1', parent_id: 'g_tietkiem', nguoi_id: '', phia: 'tai_san', ten: 'Sổ Online', tien_te: 'VND', chenh_lech_mac_dinh: '', trang_thai: 'mo', thu_tu: 1 },
       { id: 'a_visa', parent_id: 'g_no', nguoi_id: '', phia: 'no', ten: 'Visa Techcom', tien_te: 'VND', chenh_lech_mac_dinh: '', trang_thai: 'mo', thu_tu: 1 },
     ],
-    tg: [{ ngay: d5, tien_te: 'USD', kvnd_moi_don_vi: 25.5 }],
+    tg: [],
     dung: {
-      tk: ['a_vnd', 'a_vcb', 'a_acb', 'a_usd', 'a_visa'],
+      tk: ['a_vnd', 'a_vcb', 'a_acb', 'a_visa'],
       dm: ['c_thu_luong', 'c_chi_anuong', 'c_chi_nhacua', 'c_chi_huongthu'],
     },
     gd: [
@@ -360,7 +359,6 @@ export function demoExecute(
   p: Record<string, any> = {}
 ): { patch?: PatchPayload; bc?: BcNetData; nextD: BootData } {
   const next: BootData = JSON.parse(JSON.stringify(D));
-  const rate = next.tg.find((x) => x.tien_te === 'USD')?.kvnd_moi_don_vi || 25.5;
   const pt: PatchPayload = {};
 
   const getOpenAccsSorted = () => {
@@ -379,13 +377,9 @@ export function demoExecute(
     });
     return out;
   };
-  const getDefaultAcc = (onlyVnd = false) => {
+  const getDefaultAcc = () => {
     const open = getOpenAccsSorted();
-    return (
-      open.find((a) => a.phia === 'tai_san' && a.tien_te === 'VND') ||
-      open.find((a) => a.tien_te === 'VND') ||
-      (!onlyVnd ? open[0] : undefined)
-    );
+    return open.find((a) => a.phia === 'tai_san') || open[0];
   };
   const getDefaultDm = (loai: 'chi' | 'thu') => {
     const tt = (x: { thu_tu: number | null }) =>
@@ -405,15 +399,12 @@ export function demoExecute(
       next.dm.find((d) => d.loai === loai)
     );
   };
-  const toAccNative = (accObj: BootData['tk'][number] | undefined, kvnd: number) => {
-    if (!accObj || accObj.tien_te !== 'USD') return r1(kvnd);
-    return rate > 0 ? r2(kvnd / rate) : r2(kvnd);
-  };
+  const toAccNative = (_accObj: BootData['tk'][number] | undefined, kvnd: number) =>
+    r1(kvnd);
 
   if (action === 'tx.add') {
-    const acc = next.tk.find((a) => a.id === p.tai_khoan_id);
-    const n = Number(p.so_tien);
-    const kvnd = acc?.tien_te === 'USD' ? r1(n * rate) : n;
+    const n = r1(Number(p.so_tien));
+    const kvnd = n;
     const txId = p.id || nid('t');
     const nowIso = new Date().toISOString();
     const txsToPatch: Transaction[] = [];
@@ -438,7 +429,7 @@ export function demoExecute(
         ];
       } else {
         const bLoai = p.loai === 'chi' ? 'thu' : 'chi';
-        const bAcc = getDefaultAcc(false);
+        const bAcc = getDefaultAcc();
         const bDm = getDefaultDm(bLoai);
         const bTxId = `${txId}-p`;
         if (bAcc && bDm) {
@@ -505,17 +496,10 @@ export function demoExecute(
     if (cur) {
       const updated = { ...cur, ...p };
       if (p.so_tien !== undefined) {
-        updated.so_tien_nguyen_te = Number(p.so_tien);
-        const acc = next.tk.find((a) => a.id === updated.tai_khoan_id);
-        updated.so_tien_kvnd =
-          acc?.tien_te === 'USD'
-            ? r1(updated.so_tien_nguyen_te * rate)
-            : updated.so_tien_nguyen_te;
+        updated.so_tien_nguyen_te = r1(Number(p.so_tien));
+        updated.so_tien_kvnd = updated.so_tien_nguyen_te;
         if (updated.loai === 'chuyen' && p.so_tien_den === undefined) {
-          const den = next.tk.find((a) => a.id === updated.tai_khoan_den_id);
-          if (acc && den && acc.tien_te === den.tien_te) {
-            updated.so_tien_den = updated.so_tien_nguyen_te;
-          }
+          updated.so_tien_den = updated.so_tien_nguyen_te;
         }
       }
       const nowIso = new Date().toISOString();
@@ -587,7 +571,7 @@ export function demoExecute(
         const cnId = 'tc_' + cur.id;
         updated.chuyen_id = cnId;
         const bLoai = cur.loai === 'chi' ? 'thu' : 'chi';
-        const bAcc = getDefaultAcc(false);
+        const bAcc = getDefaultAcc();
         const bDm = getDefaultDm(bLoai);
         const bTxId = `${cur.id}-p`;
         if (bAcc && bDm) {
@@ -675,7 +659,7 @@ export function demoExecute(
   } else if (action === 'cs.set') {
     const acc = next.tk.find((a) => a.id === p.tai_khoan_id);
     if (acc) {
-      const nat = acc.tien_te === 'USD' ? r2(p.so_du) : r1(p.so_du);
+      const nat = r1(p.so_du);
       const existing = next.cs.find((c) => c.id === p.id);
       pt.cs = [
         {
@@ -684,7 +668,7 @@ export function demoExecute(
           ngay: p.ngay,
           chot_luc: existing?.chot_luc || new Date().toISOString(),
           so_nguyen_te: nat,
-          ty_gia: acc.tien_te === 'USD' ? rate : 1,
+          ty_gia: 1,
         },
       ];
     }
@@ -709,7 +693,7 @@ export function demoExecute(
       });
     }
     const nowIso = new Date().toISOString();
-    const bAcc = !p.skip_notify ? getDefaultAcc(true) : undefined;
+    const bAcc = !p.skip_notify ? getDefaultAcc() : undefined;
     const cnRow = {
       id: p.id,
       ngay: p.ngay,
@@ -827,7 +811,7 @@ export function demoExecute(
       });
     }
     const nowIso = new Date().toISOString();
-    const bAcc = !p.skip_notify ? getDefaultAcc(true) : undefined;
+    const bAcc = !p.skip_notify ? getDefaultAcc() : undefined;
     const cnRow = {
       id: p.id,
       ngay,

@@ -112,17 +112,12 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     setAcc(chosenAcc);
 
     if (m === 'chuyen') {
-      const firstVndAcc =
-        openAccs.find((a) => a.tien_te === 'VND')?.id || openAccs[0]?.id || '';
+      const firstAcc = openAccs[0]?.id || '';
       if (chosenAcc.startsWith('from_u:')) {
         const candidateTo = p?.to || '';
-        const validVndTo =
-          candidateTo &&
-          !candidateTo.startsWith('u:') &&
-          accById(D, candidateTo)?.tien_te === 'VND'
-            ? candidateTo
-            : firstVndAcc;
-        setTo(validVndTo);
+        const validTo =
+          candidateTo && !candidateTo.startsWith('u:') ? candidateTo : firstAcc;
+        setTo(validTo);
       } else {
         const candidateTo = p?.to || L.to || '';
         const validTo =
@@ -319,8 +314,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       if (isEditingFamilyTransfer && editingTx) {
         const myAccId = editingTx.loai === 'chuyen_di' ? acc : to;
         const myAcc = accById(D, myAccId);
-        if (!myAcc || myAcc.tien_te !== 'VND') {
-          setErr('Tài khoản này chưa hỗ trợ chuyển khoản thành viên gia đình.');
+        if (!myAcc) {
+          setErr('Vui lòng chọn tài khoản.');
           return;
         }
         const patch: Record<string, any> = {};
@@ -337,10 +332,6 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           setErr('Vui lòng chọn tài khoản nhận của bạn.');
           return;
         }
-        if (selectedTo?.tien_te !== 'VND') {
-          setErr('Tài khoản này chưa hỗ trợ nhận từ thành viên gia đình.');
-          return;
-        }
       } else {
         if (!to) {
           setErr('Vui lòng chọn tài khoản hoặc người nhận.');
@@ -348,10 +339,6 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         }
         if (to === acc) {
           setErr('Tài khoản nguồn và đích phải khác nhau.');
-          return;
-        }
-        if (to.startsWith('u:') && selectedAcc?.tien_te !== 'VND') {
-          setErr('Tài khoản này chưa hỗ trợ chuyển cho thành viên gia đình.');
           return;
         }
       }
@@ -581,11 +568,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      const vndAcc =
-                        openAccs.find((a) => a.tien_te === 'VND')?.id ||
-                        openAccs[0]?.id ||
-                        '';
-                      const nextAcc = isReceiveFromUser ? vndAcc : acc;
+                      const defId = openAccs[0]?.id || '';
+                      const nextAcc = isReceiveFromUser ? defId : acc;
                       setAcc(nextAcc);
                       if (to.startsWith('u:') || to === nextAcc || !to) {
                         setTo(openAccs.find((a) => a.id !== nextAcc)?.id || '');
@@ -603,12 +587,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      const vndAcc =
-                        openAccs.find((a) => a.tien_te === 'VND')?.id ||
-                        openAccs[0]?.id ||
-                        '';
-                      if (isReceiveFromUser || selectedAcc?.tien_te !== 'VND') {
-                        setAcc(vndAcc);
+                      const defId = openAccs[0]?.id || '';
+                      if (isReceiveFromUser || !selectedAcc) {
+                        setAcc(defId);
                       }
                       setTo('u:' + otherUsers[0].id);
                       setPicker(otherUsers.length > 1 ? 'to' : null);
@@ -626,17 +607,10 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      const vndAcc =
-                        openAccs.find((a) => a.tien_te === 'VND')?.id ||
-                        openAccs[0]?.id ||
-                        '';
+                      const defId = openAccs[0]?.id || '';
                       setAcc('from_u:' + otherUsers[0].id);
-                      if (
-                        !to ||
-                        to.startsWith('u:') ||
-                        accById(D, to)?.tien_te !== 'VND'
-                      ) {
-                        setTo(vndAcc);
+                      if (!to || to.startsWith('u:')) {
+                        setTo(defId);
                       }
                       setPicker(otherUsers.length > 1 ? 'acc' : null);
                     }}
@@ -900,42 +874,32 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                             <button
                               key={u.id}
                               type="button"
-                              onClick={() => {
-                                setAcc(val);
-                                if (
-                                  !to ||
-                                  to.startsWith('u:') ||
-                                  accById(D, to)?.tien_te !== 'VND'
-                                ) {
-                                  setTo(
-                                    openAccs.find((x) => x.tien_te === 'VND')
-                                      ?.id ||
-                                      openAccs[0]?.id ||
-                                      ''
-                                  );
-                                }
-                                setPicker(null);
-                              }}
-                              className={`h-10 px-2.5 rounded-xl text-[13px] font-semibold flex items-center justify-center border transition-all cursor-pointer ${
-                                active
-                                  ? 'bg-teal-700 text-white border-teal-700'
-                                  : 'bg-white dark:bg-[#182026] text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800'
-                              }`}
-                            >
-                              ← Nhận từ {u.ten}
-                            </button>
-                          );
-                        })}
+                                onClick={() => {
+                                  setAcc(val);
+                                  if (!to || to.startsWith('u:')) {
+                                    setTo(openAccs[0]?.id || '');
+                                  }
+                                  setPicker(null);
+                                }}
+                                className={`h-10 px-2.5 rounded-xl text-[13px] font-semibold flex items-center justify-center border transition-all cursor-pointer ${
+                                  active
+                                    ? 'bg-teal-700 text-white border-teal-700'
+                                    : 'bg-white dark:bg-[#182026] text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800'
+                                }`}
+                              >
+                                ← Nhận từ {u.ten}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
-                    </div>
-                  )}
+                    )}
 
                   {mainGroups.map((grp) => {
                     const kids = D.tk
                       .filter(
                         (a) =>
                           a.parent_id === grp.id &&
-                          (!isEditingFamilyTransfer || a.tien_te === 'VND') &&
                           (a.trang_thai === 'mo' || a.id === acc)
                       )
                       .sort(byTT);
@@ -1025,7 +989,6 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                             (a) =>
                               a.parent_id === grp.id &&
                               a.id !== acc &&
-                              (!isReceiveFromUser || a.tien_te === 'VND') &&
                               (a.trang_thai === 'mo' || a.id === to)
                           )
                           .sort(byTT);
