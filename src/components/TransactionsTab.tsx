@@ -3,8 +3,6 @@ import {
   ArrowLeftRight,
   Bell,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Search,
   SlidersHorizontal,
   X,
@@ -67,9 +65,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
   const [filterOpen, setFilterOpen] = useState(false);
   const [allMonths, setAllMonths] = useState(false);
   const [monthPickerOpen, setMonthPickerOpen] = useState(false);
-  const [pickerYear, setPickerYear] = useState<number>(
-    () => Number(month.slice(0, 4)) || Number(today().slice(0, 4))
-  );
+  const [wheelIdx, setWheelIdx] = useState(0);
   const [fltAcc, setFltAcc] = useState('');
   const [fltDm, setFltDm] = useState('');
   const [fltLoai, setFltLoai] = useState('');
@@ -78,40 +74,17 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
   const swipeStartRef = useRef<{ x: number; y: number; time: number } | null>(
     null
   );
+  const wheelRef = useRef<HTMLDivElement | null>(null);
+  const wheelTimerRef = useRef<number | null>(null);
+  const programmaticScrollRef = useRef(false);
+
+  const WHEEL_ITEM_H = 40;
 
   const stepMonth = (delta: number) => {
     onMonthChange(shiftMonth(month, delta));
     setAllMonths(false);
     setMonthPickerOpen(false);
   };
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (modalOpen) return;
-      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
-      const el = document.activeElement as HTMLElement | null;
-      if (
-        el &&
-        (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) ||
-          el.isContentEditable)
-      ) {
-        return;
-      }
-      if (e.key === 'ArrowLeft') {
-        e.preventDefault();
-        onMonthChange(shiftMonth(month, -1));
-        setAllMonths(false);
-        setMonthPickerOpen(false);
-      } else if (e.key === 'ArrowRight') {
-        e.preventDefault();
-        onMonthChange(shiftMonth(month, 1));
-        setAllMonths(false);
-        setMonthPickerOpen(false);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [month, modalOpen, onMonthChange]);
 
   const allAccs = useMemo(() => myAccs(D, true), [D]);
   const filteredAcc = useMemo(
@@ -142,6 +115,133 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
     });
     return set;
   }, [D, q, who]);
+
+  const wheelOptions = useMemo(() => {
+    const curY = Number(currentYearStr) || 2026;
+    const selY = Number(month.slice(0, 4)) || curY;
+    let minY = Math.min(curY - 2, selY - 1);
+    let maxY = Math.max(curY + 1, selY + 1);
+    D.gd.forEach((t) => {
+      if (t.trang_thai === 'ok' && t.ngay && t.ngay.length >= 4) {
+        const y = Number(t.ngay.slice(0, 4));
+        if (y >= 2000 && y <= 2100) {
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    });
+    const list: {
+      value: string;
+      label: string;
+      hasData: boolean;
+      isCurrent: boolean;
+    }[] = [{ value: 'ALL', label: 'Tất cả', hasData: false, isCurrent: false }];
+    for (let y = minY; y <= maxY; y++) {
+      for (let m = 1; m <= 12; m++) {
+        const ym = `${y}-${String(m).padStart(2, '0')}`;
+        list.push({
+          value: ym,
+          label: `T${String(m).padStart(2, '0')}/${y}`,
+          hasData: monthsWithData.has(ym),
+          isCurrent: ym === currentYm,
+        });
+      }
+    }
+    return list;
+  }, [D.gd, currentYearStr, currentYm, month, monthsWithData]);
+
+  const applyWheelOption = (opt?: { value: string }) => {
+    if (!opt) return;
+    if (opt.value === 'ALL') {
+      setAllMonths(true);
+    } else {
+      setAllMonths(false);
+      if (opt.value !== month) onMonthChange(opt.value);
+    }
+  };
+
+  const scrollWheelToIndex = (idx: number, smooth = true) => {
+    const clamped = Math.max(0, Math.min(wheelOptions.length - 1, idx));
+    setWheelIdx(clamped);
+    const el = wheelRef.current;
+    if (el) {
+      programmaticScrollRef.current = true;
+      el.scrollTo({
+        top: clamped * WHEEL_ITEM_H,
+        behavior: smooth ? 'smooth' : 'auto',
+      });
+      window.setTimeout(() => {
+        programmaticScrollRef.current = false;
+      }, 280);
+    }
+    applyWheelOption(wheelOptions[clamped]);
+  };
+
+  useEffect(() => {
+    if (!monthPickerOpen) return;
+    const targetIdx = allMonths
+      ? 0
+      : Math.max(
+          0,
+          wheelOptions.findIndex((o) => o.value === month)
+        );
+    setWheelIdx(targetIdx);
+    const id = window.requestAnimationFrame(() => {
+      if (wheelRef.current) {
+        programmaticScrollRef.current = true;
+        wheelRef.current.scrollTop = targetIdx * WHEEL_ITEM_H;
+        window.setTimeout(() => {
+          programmaticScrollRef.current = false;
+        }, 120);
+      }
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, [monthPickerOpen]);
+
+  useEffect(() => {
+    return () => {
+      if (wheelTimerRef.current) window.clearTimeout(wheelTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (modalOpen) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      const el = document.activeElement as HTMLElement | null;
+      if (
+        el &&
+        (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) ||
+          el.isContentEditable)
+      ) {
+        return;
+      }
+      if (monthPickerOpen) {
+        if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+          e.preventDefault();
+          scrollWheelToIndex(wheelIdx - 1, true);
+        } else if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+          e.preventDefault();
+          scrollWheelToIndex(wheelIdx + 1, true);
+        } else if (e.key === 'Enter' || e.key === 'Escape') {
+          e.preventDefault();
+          setMonthPickerOpen(false);
+        }
+        return;
+      }
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        onMonthChange(shiftMonth(month, -1));
+        setAllMonths(false);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        onMonthChange(shiftMonth(month, 1));
+        setAllMonths(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [month, modalOpen, monthPickerOpen, wheelIdx, wheelOptions, onMonthChange]);
 
   const rows = useMemo(() => {
     const kw = search.trim().toLowerCase();
@@ -404,12 +504,16 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
     <div
       className="flex flex-col h-full"
       onTouchStart={(e) => {
-        if (e.touches.length !== 1) {
+        if (monthPickerOpen || e.touches.length !== 1) {
           swipeStartRef.current = null;
           return;
         }
-        const tag = (e.target as HTMLElement | null)?.tagName || '';
-        if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) {
+        const targetEl = e.target as HTMLElement | null;
+        if (
+          targetEl &&
+          (['INPUT', 'TEXTAREA', 'SELECT'].includes(targetEl.tagName) ||
+            targetEl.closest('[data-month-wheel]'))
+        ) {
           swipeStartRef.current = null;
           return;
         }
@@ -423,7 +527,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
       onTouchEnd={(e) => {
         const start = swipeStartRef.current;
         swipeStartRef.current = null;
-        if (!start || e.changedTouches.length !== 1) return;
+        if (monthPickerOpen || !start || e.changedTouches.length !== 1) return;
         const t = e.changedTouches[0];
         const dx = t.clientX - start.x;
         const dy = t.clientY - start.y;
@@ -443,52 +547,27 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
     >
       {/* Compact Sticky Toolbar */}
       <div className="bg-white dark:bg-[#182026] border-b border-slate-200 dark:border-slate-800 px-2.5 sm:px-4 pt-2 pb-1.5 space-y-1.5">
-        <div className="flex items-center justify-between gap-1.5">
-          {/* Level 1 Filter: Month Quick Picker + "Tất cả" (swipe left/right or arrow keys to change month) */}
-          <div className="flex items-center gap-1.5 min-w-0">
-            <button
-              type="button"
-              onClick={() => {
-                if (!monthPickerOpen) {
-                  setPickerYear(
-                    Number(month.slice(0, 4)) || Number(currentYearStr)
-                  );
-                }
-                setMonthPickerOpen((v) => !v);
-                setFilterOpen(false);
-              }}
-              className={`h-9 px-2.5 rounded-xl border text-[13.5px] sm:text-[14.5px] font-bold tabular-nums whitespace-nowrap flex items-center gap-1 transition-colors cursor-pointer shrink-0 ${
-                monthPickerOpen
-                  ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
-                  : allMonths
-                  ? 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-500'
-                  : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
+        <div className="flex items-center justify-between gap-2">
+          {/* Level 1 Filter: Single Month / "Tất cả" selector button */}
+          <button
+            type="button"
+            onClick={() => {
+              setMonthPickerOpen((v) => !v);
+              setFilterOpen(false);
+            }}
+            className={`h-9 px-3 rounded-xl border text-[14px] font-bold tabular-nums whitespace-nowrap flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
+              monthPickerOpen || allMonths
+                ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
+                : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <span>{allMonths ? 'Tất cả' : `T${mNum}/${yNum}`}</span>
+            <ChevronDown
+              className={`w-3.5 h-3.5 opacity-70 transition-transform ${
+                monthPickerOpen ? 'rotate-180' : ''
               }`}
-            >
-              <span>
-                T{mNum}/{yNum}
-              </span>
-              <ChevronDown
-                className={`w-3.5 h-3.5 opacity-60 transition-transform ${
-                  monthPickerOpen ? 'rotate-180' : ''
-                }`}
-              />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setAllMonths((v) => !v);
-                setMonthPickerOpen(false);
-              }}
-              className={`h-9 px-2.5 rounded-xl text-[12.5px] sm:text-[13px] font-semibold whitespace-nowrap border transition-colors cursor-pointer shrink-0 ${
-                allMonths
-                  ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
-                  : 'bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
-              }`}
-            >
-              Tất cả
-            </button>
-          </div>
+            />
+          </button>
 
           <div className="flex items-center gap-1.5 shrink-0">
             {/* Scope Toggle: Tôi | Cả nhà */}
@@ -496,7 +575,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
               <button
                 type="button"
                 onClick={() => onWhoChange('me')}
-                className={`px-2 sm:px-3 h-8 rounded-lg text-[12.5px] sm:text-[13px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                className={`px-2.5 sm:px-3 h-8 rounded-lg text-[13px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                   who === 'me'
                     ? 'bg-white dark:bg-[#182026] text-slate-900 dark:text-white shadow-xs'
                     : 'text-slate-500 dark:text-slate-400'
@@ -507,7 +586,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
               <button
                 type="button"
                 onClick={() => onWhoChange('all')}
-                className={`px-2 sm:px-3 h-8 rounded-lg text-[12.5px] sm:text-[13px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                className={`px-2.5 sm:px-3 h-8 rounded-lg text-[13px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                   who === 'all'
                     ? 'bg-white dark:bg-[#182026] text-slate-900 dark:text-white shadow-xs'
                     : 'text-slate-500 dark:text-slate-400'
@@ -535,86 +614,121 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
           </div>
         </div>
 
-        {/* Quick Month Picker Grid */}
+        {/* iPhone Alarm-style Month Wheel Picker */}
         {monthPickerOpen && (
-          <div className="p-2.5 rounded-2xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1">
+          <div
+            data-month-wheel="1"
+            className="rounded-2xl bg-slate-50 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-800 overflow-hidden"
+          >
+            <div className="px-3 py-1.5 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2 bg-white/70 dark:bg-[#182026]/80">
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => setPickerYear((y) => y - 1)}
-                  aria-label="Năm trước"
-                  className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 cursor-pointer"
+                  onClick={() => scrollWheelToIndex(0, true)}
+                  className={`h-7 px-2.5 rounded-lg text-[12.5px] font-semibold border cursor-pointer ${
+                    allMonths
+                      ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900'
+                      : 'bg-white dark:bg-[#182026] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                  }`}
                 >
-                  <ChevronLeft className="w-4 h-4" />
+                  Tất cả
                 </button>
-                <span className="text-[14px] font-bold text-slate-900 dark:text-white tabular-nums min-w-[52px] text-center">
-                  {pickerYear}
-                </span>
                 <button
                   type="button"
-                  onClick={() => setPickerYear((y) => y + 1)}
-                  aria-label="Năm sau"
-                  className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 cursor-pointer"
+                  onClick={() => {
+                    const idx = wheelOptions.findIndex(
+                      (o) => o.value === currentYm
+                    );
+                    if (idx >= 0) scrollWheelToIndex(idx, true);
+                  }}
+                  className={`h-7 px-2.5 rounded-lg text-[12.5px] font-semibold border cursor-pointer ${
+                    !allMonths && month === currentYm
+                      ? 'bg-[#EF5350] text-white border-[#EF5350]'
+                      : 'bg-white dark:bg-[#182026] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                  }`}
                 >
-                  <ChevronRight className="w-4 h-4" />
+                  Tháng này
                 </button>
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  onMonthChange(currentYm);
-                  setPickerYear(Number(currentYearStr));
-                  setAllMonths(false);
-                  setMonthPickerOpen(false);
-                }}
-                className={`h-8 px-2.5 rounded-lg text-[12.5px] font-semibold border cursor-pointer ${
-                  !allMonths && month === currentYm
-                    ? 'bg-[#EF5350] text-white border-[#EF5350]'
-                    : 'bg-white dark:bg-[#182026] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
-                }`}
+                onClick={() => setMonthPickerOpen(false)}
+                className="h-7 px-3 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[12.5px] font-semibold cursor-pointer"
               >
-                Tháng này
+                Xong
               </button>
             </div>
 
-            <div className="grid grid-cols-4 gap-1.5">
-              {Array.from({ length: 12 }, (_, idx) => {
-                const mm = idx + 1;
-                const ym = `${pickerYear}-${String(mm).padStart(2, '0')}`;
-                const isSelected = !allMonths && ym === month;
-                const isCurrent = ym === currentYm;
-                const hasData = monthsWithData.has(ym);
-                return (
-                  <button
-                    key={ym}
-                    type="button"
-                    onClick={() => {
-                      onMonthChange(ym);
-                      setAllMonths(false);
-                      setMonthPickerOpen(false);
-                    }}
-                    className={`h-9 rounded-xl text-[13px] font-semibold tabular-nums flex items-center justify-center gap-1 border transition-colors cursor-pointer ${
-                      isSelected
-                        ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
-                        : isCurrent
-                        ? 'bg-white dark:bg-[#182026] text-[#EF5350] border-[#EF5350]'
-                        : 'bg-white dark:bg-[#182026] text-slate-800 dark:text-slate-200 border-slate-200/80 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
-                    }`}
-                  >
-                    <span>T{mm}</span>
-                    {hasData && (
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full ${
-                          isSelected
-                            ? 'bg-white dark:bg-slate-900'
-                            : 'bg-teal-600 dark:bg-teal-400'
-                        }`}
-                      />
-                    )}
-                  </button>
-                );
-              })}
+            <div className="relative h-[200px] select-none">
+              {/* Center iPhone Alarm selection bar */}
+              <div className="pointer-events-none absolute left-2.5 right-2.5 top-1/2 -translate-y-1/2 h-10 rounded-xl bg-white dark:bg-[#182026] border border-slate-200/90 dark:border-slate-700 shadow-xs" />
+
+              {/* Scrollable wheel drum */}
+              <div
+                ref={wheelRef}
+                onScroll={(e) => {
+                  const el = e.currentTarget;
+                  const idx = Math.max(
+                    0,
+                    Math.min(
+                      wheelOptions.length - 1,
+                      Math.round(el.scrollTop / WHEEL_ITEM_H)
+                    )
+                  );
+                  setWheelIdx(idx);
+                  if (wheelTimerRef.current) {
+                    window.clearTimeout(wheelTimerRef.current);
+                  }
+                  wheelTimerRef.current = window.setTimeout(() => {
+                    if (programmaticScrollRef.current) return;
+                    const snapTop = idx * WHEEL_ITEM_H;
+                    if (Math.abs(el.scrollTop - snapTop) > 1) {
+                      programmaticScrollRef.current = true;
+                      el.scrollTo({ top: snapTop, behavior: 'smooth' });
+                      window.setTimeout(() => {
+                        programmaticScrollRef.current = false;
+                      }, 220);
+                    }
+                    applyWheelOption(wheelOptions[idx]);
+                  }, 130);
+                }}
+                className="relative z-10 h-full overflow-y-auto no-scrollbar snap-y snap-proximity overscroll-contain py-[80px]"
+              >
+                {wheelOptions.map((opt, idx) => {
+                  const dist = Math.abs(idx - wheelIdx);
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => scrollWheelToIndex(idx, true)}
+                      className={`w-full h-10 snap-center flex items-center justify-center gap-2 tabular-nums transition-all cursor-pointer ${
+                        dist === 0
+                          ? 'text-[16px] font-bold text-slate-900 dark:text-white'
+                          : dist === 1
+                          ? 'text-[14px] font-semibold text-slate-500 dark:text-slate-400'
+                          : 'text-[13px] font-medium text-slate-400/75 dark:text-slate-500/75'
+                      }`}
+                    >
+                      <span className={opt.isCurrent && dist > 0 ? 'text-[#EF5350]' : ''}>
+                        {opt.label}
+                      </span>
+                      {opt.hasData && (
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            dist === 0
+                              ? 'bg-teal-600 dark:bg-teal-400'
+                              : 'bg-teal-600/50 dark:bg-teal-400/50'
+                          }`}
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Top & bottom soft gradient fades */}
+              <div className="pointer-events-none absolute inset-x-0 top-0 h-14 z-20 bg-gradient-to-b from-slate-50 via-slate-50/75 to-transparent dark:from-slate-900 dark:via-slate-900/75" />
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 z-20 bg-gradient-to-t from-slate-50 via-slate-50/75 to-transparent dark:from-slate-900 dark:via-slate-900/75" />
             </div>
           </div>
         )}
@@ -697,29 +811,29 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
 
       {/* Money Manager 3-Column Summary Strip: Vào | Ra | Chênh lệch */}
       <div className="grid grid-cols-3 bg-white dark:bg-[#182026] border-b border-slate-200 dark:border-slate-800 divide-x divide-slate-100 dark:divide-slate-800">
-        <div className="py-1.5 px-2.5 text-center">
-          <div className="text-[12.5px] text-slate-500 dark:text-slate-400 leading-tight">
+        <div className="py-1.5 px-1.5 sm:px-2.5 text-center min-w-0">
+          <div className="text-[12px] sm:text-[12.5px] text-slate-500 dark:text-slate-400 leading-tight">
             Vào
           </div>
-          <div className="font-num text-[15px] font-bold text-[#2563EB] dark:text-[#60A5FA] truncate leading-tight mt-0.5">
+          <div className="font-num text-[13.5px] sm:text-[15px] font-bold text-[#2563EB] dark:text-[#60A5FA] truncate leading-tight mt-0.5">
             {fmt(summary.vao)}
             {summaryUnit}
           </div>
         </div>
-        <div className="py-1.5 px-2.5 text-center">
-          <div className="text-[12.5px] text-slate-500 dark:text-slate-400 leading-tight">
+        <div className="py-1.5 px-1.5 sm:px-2.5 text-center min-w-0">
+          <div className="text-[12px] sm:text-[12.5px] text-slate-500 dark:text-slate-400 leading-tight">
             Ra
           </div>
-          <div className="font-num text-[15px] font-bold text-[#E53935] dark:text-[#FF6B6B] truncate leading-tight mt-0.5">
+          <div className="font-num text-[13.5px] sm:text-[15px] font-bold text-[#E53935] dark:text-[#FF6B6B] truncate leading-tight mt-0.5">
             {fmt(summary.ra)}
             {summaryUnit}
           </div>
         </div>
-        <div className="py-1.5 px-2.5 text-center">
-          <div className="text-[12.5px] text-slate-500 dark:text-slate-400 leading-tight">
+        <div className="py-1.5 px-1.5 sm:px-2.5 text-center min-w-0">
+          <div className="text-[12px] sm:text-[12.5px] text-slate-500 dark:text-slate-400 leading-tight">
             Chênh lệch
           </div>
-          <div className="font-num text-[15px] font-bold text-slate-900 dark:text-white truncate leading-tight mt-0.5">
+          <div className="font-num text-[13.5px] sm:text-[15px] font-bold text-slate-900 dark:text-white truncate leading-tight mt-0.5">
             {(summary.net > 0 ? '+' : summary.net < 0 ? '−' : '') +
               fmt(Math.abs(summary.net))}
             {summaryUnit}
