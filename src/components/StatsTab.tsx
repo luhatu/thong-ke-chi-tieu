@@ -4,7 +4,6 @@ import { BcNetData, BootData, QueueItem } from '../types';
 import {
   ACC_TYPE_META,
   dateShort,
-  dong,
   fmt,
   monthEndDate,
   r1,
@@ -288,6 +287,18 @@ export const StatsTab: React.FC<StatsTabProps> = ({
   const fmtSignedK = (v: number) =>
     (v < 0 ? '−' : '') + fmt(Math.abs(v)) + 'k';
 
+  const donutAmtClass = (str: string) =>
+    str.length >= 11
+      ? 'text-[12.5px] sm:text-[13.5px]'
+      : str.length >= 9
+      ? 'text-[14px] sm:text-[15.5px]'
+      : str.length >= 7
+      ? 'text-[15.5px] sm:text-[17px]'
+      : 'text-[17px] sm:text-[18px]';
+
+  const assetTotalStr = fmtSignedK(assetSnapshot.grandTotal);
+  const flowTotalStr = `${fmt(total)}k`;
+
   const assetDebtMax = Math.max(
     assetSnapshot.positiveTotal,
     Math.abs(assetSnapshot.debtSignedTotal),
@@ -390,7 +401,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
           <div className="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-3.5 items-start">
             {/* Donut Chart Card (synced with Chi tiêu / Thu nhập) */}
             <div className="lg:col-span-5 bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 p-3.5 sm:p-4 flex flex-col items-center">
-              <div className="relative w-36 h-36 sm:w-40 sm:h-40 flex items-center justify-center">
+              <div className="relative w-40 h-40 flex items-center justify-center">
                 <svg viewBox="0 0 160 160" className="w-full h-full -rotate-90">
                   <circle
                     cx="80"
@@ -398,7 +409,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                     r={radius}
                     fill="none"
                     stroke="currentColor"
-                    strokeWidth="20"
+                    strokeWidth="18"
                     className="text-slate-100 dark:text-slate-800"
                   />
                   {assetSegments.map((seg) => (
@@ -409,27 +420,26 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                       r={radius}
                       fill="none"
                       stroke={seg.color}
-                      strokeWidth="20"
+                      strokeWidth="18"
                       strokeDasharray={seg.dashArray}
                       strokeDashoffset={seg.dashOffset}
                     />
                   ))}
                 </svg>
-                <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-4">
-                  <span className="text-[12.5px] font-medium text-slate-500 dark:text-slate-400">
+                <div className="absolute inset-[18%] flex flex-col items-center justify-center text-center overflow-hidden">
+                  <span className="text-[11.5px] sm:text-[12px] font-medium text-slate-500 dark:text-slate-400 leading-tight">
                     Tổng ròng
                   </span>
                   <span
-                    className={`font-num text-lg font-bold ${
+                    className={`font-num font-bold tracking-tight leading-tight max-w-full truncate mt-0.5 ${donutAmtClass(
+                      assetTotalStr
+                    )} ${
                       assetSnapshot.grandTotal < 0
                         ? 'text-[#E53935] dark:text-[#FF6B6B]'
                         : 'text-teal-700 dark:text-teal-300'
                     }`}
                   >
-                    {fmtSignedK(assetSnapshot.grandTotal)}
-                  </span>
-                  <span className="font-num text-[12px] text-slate-400">
-                    {dong(assetSnapshot.grandTotal)}
+                    {assetTotalStr}
                   </span>
                 </div>
               </div>
@@ -640,7 +650,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
           <div className="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-3.5 items-start">
             {/* Donut Chart Card */}
             <div className="lg:col-span-5 bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 p-3.5 sm:p-4 flex flex-col items-center">
-              <div className="relative w-36 h-36 sm:w-40 sm:h-40 flex items-center justify-center">
+              <div className="relative w-40 h-40 flex items-center justify-center">
                 <svg viewBox="0 0 160 160" className="w-full h-full -rotate-90">
                   <circle
                     cx="80"
@@ -648,7 +658,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                     r={radius}
                     fill="none"
                     stroke="currentColor"
-                    strokeWidth="20"
+                    strokeWidth="18"
                     className="text-slate-100 dark:text-slate-800"
                   />
                   {segments.map((seg) => (
@@ -659,27 +669,26 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                       r={radius}
                       fill="none"
                       stroke={seg.color}
-                      strokeWidth="20"
+                      strokeWidth="18"
                       strokeDasharray={seg.dashArray}
                       strokeDashoffset={seg.dashOffset}
                     />
                   ))}
                 </svg>
-                <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-4">
-                  <span className="text-[13px] font-medium text-slate-500 dark:text-slate-400">
+                <div className="absolute inset-[18%] flex flex-col items-center justify-center text-center overflow-hidden">
+                  <span className="text-[11.5px] sm:text-[12px] font-medium text-slate-500 dark:text-slate-400 leading-tight">
                     {kind === 'chi' ? 'Tổng chi' : 'Tổng thu'}
                   </span>
                   <span
-                    className={`font-num text-lg font-bold ${
+                    className={`font-num font-bold tracking-tight leading-tight max-w-full truncate mt-0.5 ${donutAmtClass(
+                      flowTotalStr
+                    )} ${
                       kind === 'chi'
                         ? 'text-[#E53935] dark:text-[#FF6B6B]'
                         : 'text-[#2563EB] dark:text-[#60A5FA]'
                     }`}
                   >
-                    {fmt(total)}k
-                  </span>
-                  <span className="font-num text-[13px] text-slate-400">
-                    {dong(total)}
+                    {flowTotalStr}
                   </span>
                 </div>
               </div>
