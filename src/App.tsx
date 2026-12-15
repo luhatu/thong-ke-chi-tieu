@@ -831,6 +831,7 @@ function AppInner() {
               month={month}
               who={who}
               pendingCnCount={pendingCnCount}
+              modalOpen={txModalOpen}
               onMonthChange={setMonth}
               onWhoChange={setWho}
               onSelectTx={(tx) => {
