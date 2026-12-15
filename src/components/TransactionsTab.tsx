@@ -11,8 +11,8 @@ import {
 import { BcNetData, BootData, QueueItem, Transaction } from '../types';
 import {
   dayLabel,
-  dong,
   fmt,
+  fmtInt,
   r1,
   r2,
   shiftMonth,
@@ -103,7 +103,6 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
     () => (effectiveAccId ? accById(D, effectiveAccId) : undefined),
     [D, effectiveAccId]
   );
-  const filteredUnit = filteredAcc?.tien_te === 'USD' ? '$' : 'k';
   const roundFiltered = (n: number) =>
     filteredAcc?.tien_te === 'USD' ? r2(n) : r1(n);
 
@@ -332,13 +331,12 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
   const [yNum, mNum] = month.split('-').map(Number);
   const hasSearchFilter =
     viewMode === 'search' && !!(fltAcc || fltDm || fltLoai || search.trim());
-  const summaryUnit = filteredAcc ? filteredUnit : 'k';
+  const netSummaryInt = Math.round(summary.net) || 0;
 
   const renderTxDisplay = (t: Transaction) => {
     const acc = accById(D, t.tai_khoan_id);
     const den = accById(D, t.tai_khoan_den_id);
     const cn = t.chuyen_id ? D.cn.find((c) => c.id === t.chuyen_id) : undefined;
-    const unit = acc?.tien_te === 'USD' ? '$' : 'k';
     const accLabel = accName(D, acc);
     const userTag = uname(D, t.nguoi_id);
     const isUnresolvedSync =
@@ -348,7 +346,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
     let title = '';
     let subtitleParts: string[] = [];
     let dotColor = accColor(D, acc);
-    let amountStr = fmt(t.so_tien_nguyen_te) + unit;
+    let amountStr = fmt(t.so_tien_nguyen_te);
     let amountClass = 'text-slate-700 dark:text-slate-200';
     let transferOutStr = '';
     let transferInStr = '';
@@ -389,9 +387,8 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
     } else if (t.loai === 'chuyen') {
       title = `${accLabel} → ${accName(D, den)}`;
       subtitleParts = ['Chuyển khoản', userTag, t.ghi_chu, t._p ? 'chờ gửi' : ''];
-      const outAmtStr = fmt(t.so_tien_nguyen_te) + unit;
-      const inUnit = den?.tien_te === 'USD' ? '$' : 'k';
-      const inAmtStr = fmt(t.so_tien_den ?? t.so_tien_nguyen_te) + inUnit;
+      const outAmtStr = fmt(t.so_tien_nguyen_te);
+      const inAmtStr = fmt(t.so_tien_den ?? t.so_tien_nguyen_te);
       if (effectiveAccId && t.tai_khoan_id === effectiveAccId) {
         amountStr = '−' + outAmtStr;
         amountClass = 'text-[#E53935] dark:text-[#FF6B6B]';
@@ -440,13 +437,12 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
       subtitleParts = [accLabel, userTag, t.ghi_chu];
       amountStr =
         (t.so_tien_nguyen_te < 0 ? '−' : '+') +
-        fmt(Math.abs(t.so_tien_nguyen_te)) +
-        unit;
+        fmt(Math.abs(t.so_tien_nguyen_te));
     } else if (t.loai === 'dinh_gia_lai') {
       title = 'Định giá lại';
       subtitleParts = [accLabel, userTag, t.ghi_chu];
       amountStr =
-        (t.so_tien_kvnd < 0 ? '−' : '+') + fmt(Math.abs(t.so_tien_kvnd)) + 'k';
+        (t.so_tien_kvnd < 0 ? '−' : '+') + fmt(Math.abs(t.so_tien_kvnd));
       amountClass =
         t.so_tien_kvnd < 0
           ? 'text-[#E53935] dark:text-[#FF6B6B]'
@@ -739,8 +735,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
             Vào
           </div>
           <div className="font-num text-[13.5px] sm:text-[15px] font-bold text-[#2563EB] dark:text-[#60A5FA] truncate leading-tight mt-0.5">
-            {fmt(summary.vao)}
-            {summaryUnit}
+            {fmtInt(summary.vao)}
           </div>
         </div>
         <div className="py-1.5 px-1.5 sm:px-2.5 text-center min-w-0">
@@ -748,8 +743,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
             Ra
           </div>
           <div className="font-num text-[13.5px] sm:text-[15px] font-bold text-[#E53935] dark:text-[#FF6B6B] truncate leading-tight mt-0.5">
-            {fmt(summary.ra)}
-            {summaryUnit}
+            {fmtInt(summary.ra)}
           </div>
         </div>
         <div className="py-1.5 px-1.5 sm:px-2.5 text-center min-w-0">
@@ -757,9 +751,8 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
             Chênh lệch
           </div>
           <div className="font-num text-[13.5px] sm:text-[15px] font-bold text-slate-900 dark:text-white truncate leading-tight mt-0.5">
-            {(summary.net > 0 ? '+' : summary.net < 0 ? '−' : '') +
-              fmt(Math.abs(summary.net))}
-            {summaryUnit}
+            {(netSummaryInt > 0 ? '+' : netSummaryInt < 0 ? '−' : '') +
+              fmtInt(Math.abs(netSummaryInt))}
           </div>
         </div>
       </div>
@@ -814,13 +807,11 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                     {group.vao > 0 && (
                       <span className="text-[#2563EB] dark:text-[#60A5FA] font-semibold">
                         +{fmt(group.vao)}
-                        {summaryUnit}
                       </span>
                     )}
                     {group.ra > 0 && (
                       <span className="text-[#E53935] dark:text-[#FF6B6B] font-semibold">
                         −{fmt(group.ra)}
-                        {summaryUnit}
                       </span>
                     )}
                   </div>
@@ -876,7 +867,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                               <div className={`font-num text-[15px] font-bold ${d.amountClass}`}>
                                 {d.amountStr}
                               </div>
-                              {filteredAcc ? (
+                              {filteredAcc && (
                                 <div
                                   className={`font-num text-[12px] font-medium ${
                                     afterBal === undefined
@@ -887,15 +878,9 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                                   }`}
                                 >
                                   {afterBal !== undefined
-                                    ? `Sau: ${afterBal < 0 ? '−' : ''}${fmt(Math.abs(afterBal))}${filteredUnit}`
+                                    ? `Sau: ${afterBal < 0 ? '−' : ''}${fmt(Math.abs(afterBal))}`
                                     : 'Chưa chốt đầu'}
                                 </div>
-                              ) : (
-                                accById(D, t.tai_khoan_id)?.tien_te === 'USD' && (
-                                  <div className="font-num text-[13px] text-slate-400">
-                                    ≈ {dong(t.so_tien_kvnd)}
-                                  </div>
-                                )
                               )}
                             </>
                           )}

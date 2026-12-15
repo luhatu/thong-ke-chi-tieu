@@ -5,6 +5,7 @@ const nf1 = new Intl.NumberFormat('en-US', { maximumFractionDigits: 3 });
 const nfd = new Intl.NumberFormat('en-US');
 
 export const fmt = (n: number) => nf1.format(n);
+export const fmtInt = (n: number) => nfd.format(Math.round(n) || 0);
 export const dong = (n: number) => nfd.format(Math.round(n * 1000)) + 'đ';
 
 export function numRaw(s: string | number): number {

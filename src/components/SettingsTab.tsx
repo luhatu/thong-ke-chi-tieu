@@ -16,7 +16,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { Account, BootData, Category, QueueItem } from '../types';
-import { ACC_TYPE_META, CAT_PALETTE, nid, numRaw } from '../lib/format';
+import { ACC_TYPE_META, CAT_PALETTE, nid } from '../lib/format';
 import {
   accColor,
   byTT,
@@ -24,7 +24,6 @@ import {
   loaiIdx,
   mainsTk,
   topCats,
-  usdRate,
   usedDm,
   usedTk,
 } from '../lib/ledger';
@@ -45,7 +44,6 @@ interface SettingsTabProps {
     optimisticUpdate: (prev: BootData) => BootData
   ) => void;
   onSaveUserRename: (ten: string) => void;
-  onSaveUsdRate: (rate: number) => void;
   onResetKey: () => void;
   onFlushNow: () => void;
   onExitDemo: () => void;
@@ -64,7 +62,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   onThemeChange,
   onTreeAction,
   onSaveUserRename,
-  onSaveUsdRate,
   onResetKey,
   onFlushNow,
   onExitDemo,
@@ -80,7 +77,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
 
   // Other settings state
   const [myName, setMyName] = useState(D.me.ten);
-  const [rateInput, setRateInput] = useState(String(usdRate(D) || ''));
   const [copied, setCopied] = useState(false);
 
   // Pointer-based drag & drop state (works smoothly on iPhone touch & desktop)
@@ -461,24 +457,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           : a
       ),
     }));
-  };
-
-  const handleToggleCurrency = (acc: Account) => {
-    if (usedTk(D, q, acc.id)) {
-      onToast('Tài khoản đã có giao dịch nên không đổi VND/USD được.', 'er');
-      return;
-    }
-    const nextCur = acc.tien_te === 'USD' ? 'VND' : 'USD';
-    onTreeAction(
-      'tk.set',
-      { id: acc.id, tien_te: nextCur },
-      (prev) => ({
-        ...prev,
-        tk: prev.tk.map((a) =>
-          a.id === acc.id ? { ...a, tien_te: nextCur } : a
-        ),
-      })
-    );
   };
 
   const handleCycleCatColor = (cat: Category) => {
@@ -927,20 +905,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                         }`}
                       />
 
-                      {kind === 'tk' && (
-                        <button
-                          type="button"
-                          onClick={() => handleToggleCurrency(k as Account)}
-                          className={`h-7 px-2.5 rounded-md text-[13px] font-bold border cursor-pointer shrink-0 ${
-                            (k as Account).tien_te === 'USD'
-                              ? 'border-amber-400 text-amber-600 dark:text-amber-400'
-                              : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                          }`}
-                        >
-                          {(k as Account).tien_te}
-                        </button>
-                      )}
-
                       <div className="flex items-center gap-0.5 shrink-0">
                         <button
                           type="button"
@@ -1118,10 +1082,10 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
 
           {section === 'kh' && (
             <div className="space-y-2">
-              {/* Profile & USD Rate */}
+              {/* Profile */}
               <div className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 p-2.5 sm:p-3 space-y-2">
                 <h2 className="text-[15px] font-bold text-slate-900 dark:text-white">
-                  Cá nhân & Tỷ giá
+                  Cá nhân
                 </h2>
 
                 <div className="flex items-center gap-2">
@@ -1145,33 +1109,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                     className="h-10 px-4 mt-5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[13px] font-semibold shrink-0 cursor-pointer"
                   >
                     Lưu tên
-                  </button>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <div className="flex-1 min-w-0">
-                    <label className="block text-[13px] text-slate-500 mb-1">
-                      Tỷ giá USD (kVND / 1 USD)
-                    </label>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      value={rateInput}
-                      onChange={(e) => setRateInput(e.target.value)}
-                      placeholder="25.5"
-                      className="font-num w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[15px]"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const n = numRaw(rateInput);
-                      if (isFinite(n) && n > 0) onSaveUsdRate(n);
-                      else onToast('Tỷ giá phải lớn hơn 0.', 'er');
-                    }}
-                    className="h-10 px-4 mt-5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[13px] font-semibold shrink-0 cursor-pointer"
-                  >
-                    Lưu tỷ giá
                   </button>
                 </div>
               </div>

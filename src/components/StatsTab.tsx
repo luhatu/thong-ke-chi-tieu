@@ -4,7 +4,7 @@ import { BcNetData, BootData, QueueItem } from '../types';
 import {
   ACC_TYPE_META,
   dateShort,
-  fmt,
+  fmtInt,
   monthEndDate,
   r1,
   shiftMonth,
@@ -313,8 +313,10 @@ export const StatsTab: React.FC<StatsTabProps> = ({
 
   const [yNum, mNum] = month.split('-').map(Number);
 
-  const fmtSignedK = (v: number) =>
-    (v < 0 ? '−' : '') + fmt(Math.abs(v)) + 'k';
+  const fmtSignedInt = (v: number) => {
+    const rounded = Math.round(v) || 0;
+    return (rounded < 0 ? '−' : '') + fmtInt(Math.abs(rounded));
+  };
 
   const donutAmtClass = (str: string) =>
     str.length >= 11
@@ -325,8 +327,8 @@ export const StatsTab: React.FC<StatsTabProps> = ({
       ? 'text-[15.5px] sm:text-[17px]'
       : 'text-[17px] sm:text-[18px]';
 
-  const assetTotalStr = fmtSignedK(assetSnapshot.grandTotal);
-  const flowTotalStr = `${fmt(total)}k`;
+  const assetTotalStr = fmtSignedInt(assetSnapshot.grandTotal);
+  const flowTotalStr = fmtInt(total);
 
   const assetDebtMax = Math.max(
     assetSnapshot.positiveTotal,
@@ -523,7 +525,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                       Tài sản (+)
                     </span>
                     <span className="font-num font-bold text-[#2563EB] dark:text-[#60A5FA]">
-                      +{fmt(assetSnapshot.positiveTotal)}k
+                      +{fmtInt(assetSnapshot.positiveTotal)}
                     </span>
                   </div>
                   <div className="h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
@@ -546,7 +548,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                       Công nợ (−)
                     </span>
                     <span className="font-num font-bold text-[#E53935] dark:text-[#FF6B6B]">
-                      {fmtSignedK(assetSnapshot.debtSignedTotal)}
+                      {fmtSignedInt(assetSnapshot.debtSignedTotal)}
                     </span>
                   </div>
                   <div className="h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
@@ -571,7 +573,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                     Đến {dateShort(cutoffDate)}
                   </span>
                   <span className="font-num font-bold text-slate-900 dark:text-white">
-                    {fmtSignedK(assetSnapshot.grandTotal)}
+                    {fmtSignedInt(assetSnapshot.grandTotal)}
                   </span>
                 </div>
               </div>
@@ -641,7 +643,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                                     : 'text-slate-900 dark:text-white'
                                 }`}
                               >
-                                {fmtSignedK(g.sum)}
+                                {fmtSignedInt(g.sum)}
                               </span>
                               <ChevronDown
                                 className={`w-4 h-4 text-slate-400 transition-transform ${
@@ -671,7 +673,6 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                                 <div className="min-w-0">
                                   <div className="text-[13.5px] font-semibold text-slate-800 dark:text-slate-100 truncate leading-tight">
                                     {acc.ten}
-                                    {acc.tien_te === 'USD' ? ' (USD)' : ''}
                                     {acc.trang_thai !== 'mo' ? ' (đã đóng)' : ''}
                                   </div>
                                   {userBals.length > 0 && (
@@ -680,9 +681,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                                         <span key={ub.userId}>
                                           {ub.userName}:{' '}
                                           <span className="font-num font-semibold">
-                                            {(ub.nat < 0 ? '−' : '') +
-                                              fmt(Math.abs(ub.nat)) +
-                                              (acc.tien_te === 'USD' ? '$' : 'k')}
+                                            {fmtSignedInt(ub.nat)}
                                           </span>
                                         </span>
                                       ))}
@@ -698,7 +697,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                                           : 'text-slate-800 dark:text-slate-200'
                                       }`}
                                     >
-                                      {fmtSignedK(kvnd)}
+                                      {fmtSignedInt(kvnd)}
                                     </span>
                                   ) : (
                                     <span className="text-[12.5px] text-slate-400">
@@ -823,7 +822,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                             </div>
                             <div className="flex items-center gap-1.5 shrink-0">
                               <span className="font-num text-[14.5px] font-bold text-slate-900 dark:text-white leading-tight">
-                                {fmt(g.sum)}k
+                                {fmtInt(g.sum)}
                               </span>
                               {hasMultipleSubs && (
                                 <ChevronDown
@@ -856,7 +855,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                                   {sub.name}
                                 </span>
                                 <span className="font-num font-semibold text-slate-800 dark:text-slate-200">
-                                  {fmt(sub.sum)}k
+                                  {fmtInt(sub.sum)}
                                 </span>
                               </div>
                             ))}

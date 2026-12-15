@@ -21,8 +21,8 @@ import {
 import {
   ACC_TYPE_META,
   dateShort,
-  dong,
   fmt,
+  fmtInt,
   nid,
   numRaw,
   r1,
@@ -351,7 +351,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
     });
     onSaveCheckpoint(
       { id: nid('d'), tai_khoan_id: a.id, ngay, so_du: val },
-      `Đã chốt ${a.ten}: ${fmt(val)}${a.tien_te === 'USD' ? '$' : 'k'}`
+      `Đã chốt ${a.ten}: ${fmt(val)}`
     );
   };
 
@@ -367,9 +367,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
         ngay: newCpDate || today(),
         so_du: val,
       },
-      `Đã chốt ${activeAcc.ten}: ${fmt(val)}${
-        activeAcc.tien_te === 'USD' ? '$' : 'k'
-      }`
+      `Đã chốt ${activeAcc.ten}: ${fmt(val)}`
     );
     setAddingCp(false);
     setNewCpVal('');
@@ -544,9 +542,6 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                 <h3 className="text-base font-bold text-slate-900 dark:text-white truncate">
                   {accFullName(D, activeAcc)}
                 </h3>
-                <span className="text-[13px] text-slate-400 shrink-0">
-                  {activeAcc.tien_te}
-                </span>
               </div>
               <p className="text-[13px] text-slate-500 dark:text-slate-400 mt-1">
                 Số dư theo sổ của {D.me.ten}:{' '}
@@ -557,9 +552,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                       : 'text-slate-900 dark:text-white'
                   }`}
                 >
-                  {live?.co
-                    ? `${fmt(live.nat)}${activeAcc.tien_te === 'USD' ? '$' : 'k'}`
-                    : 'Chưa chốt đầu'}
+                  {live?.co ? fmt(live.nat) : 'Chưa chốt đầu'}
                 </strong>
               </p>
             </div>
@@ -876,7 +869,6 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                             }`}
                           >
                             {fmt(dispVal)}
-                            {activeAcc.tien_te === 'USD' ? '$' : 'k'}
                           </span>
                           <span
                             className={`font-num text-[13px] font-semibold ${
@@ -989,13 +981,6 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                     : t.loai === 'dinh_gia_lai'
                     ? Math.abs(t.so_tien_kvnd)
                     : Math.abs(t.so_tien_nguyen_te);
-                  const unitStr =
-                    t.loai === 'dinh_gia_lai'
-                      ? 'k'
-                      : activeAcc.tien_te === 'USD'
-                      ? '$'
-                      : 'k';
-                  const accUnit = activeAcc.tien_te === 'USD' ? '$' : 'k';
                   const afterBal = activeAccAfterBalances.get(t.id);
                   return (
                     <button
@@ -1048,7 +1033,6 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                       >
                         {isNeg ? '−' : isPos ? '+' : ''}
                         {fmt(rawAmt)}
-                        {unitStr}
                       </span>
                       <span
                         className={`font-num text-[13px] sm:text-[14px] font-semibold w-[78px] sm:w-28 text-right shrink-0 ${
@@ -1059,9 +1043,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                             : 'text-slate-700 dark:text-slate-200'
                         }`}
                       >
-                        {afterBal !== undefined
-                          ? `${fmt(afterBal)}${accUnit}`
-                          : '—'}
+                        {afterBal !== undefined ? fmt(afterBal) : '—'}
                       </span>
                     </button>
                   );
@@ -1117,7 +1099,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
             Tài sản
           </div>
           <div className="font-num text-[15px] font-bold text-[#2563EB] dark:text-[#60A5FA] truncate leading-tight mt-0.5">
-            {fmt(netSummary.assets)}k
+            {fmtInt(netSummary.assets)}
           </div>
         </div>
         <div className="py-1.5 px-2.5 text-center">
@@ -1125,7 +1107,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
             Nợ
           </div>
           <div className="font-num text-[15px] font-bold text-[#E53935] dark:text-[#FF6B6B] truncate leading-tight mt-0.5">
-            {fmt(netSummary.debts)}k
+            {fmtInt(netSummary.debts)}
           </div>
         </div>
         <div className="py-1.5 px-2.5 text-center">
@@ -1133,7 +1115,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
             Tổng ròng
           </div>
           <div className="font-num text-[15px] font-bold text-slate-900 dark:text-white truncate leading-tight mt-0.5">
-            {fmt(netSummary.net)}k
+            {fmtInt(netSummary.net)}
           </div>
         </div>
       </div>
@@ -1197,7 +1179,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                               }`}
                             >
                               {isIn ? '+' : '−'}
-                              {fmt(cn.so_tien_kvnd)}k
+                              {fmt(cn.so_tien_kvnd)}
                             </span>
                           </div>
                           <div className="text-[13px] text-slate-500">
@@ -1249,16 +1231,16 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                             {amtChanged ? (
                               <>
                                 <span className="font-num text-slate-400 line-through">
-                                  {fmt(oldVal!)}k
+                                  {fmt(oldVal!)}
                                 </span>{' '}
                                 →{' '}
                                 <span className="font-num text-amber-700 dark:text-amber-300">
-                                  {fmt(newVal)}k
+                                  {fmt(newVal)}
                                 </span>
                               </>
                             ) : (
                               <span className="font-num text-amber-700 dark:text-amber-300">
-                                {fmt(newVal)}k
+                                {fmt(newVal)}
                               </span>
                             )}
                           </div>
@@ -1305,7 +1287,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                           <div className="text-[15px] font-bold text-slate-900 dark:text-white">
                             {partnerName} đã xóa giao dịch{' '}
                             <span className="font-num text-[#E53935] dark:text-[#FF6B6B]">
-                              {fmt(oldVal)}k
+                              {fmt(oldVal)}
                             </span>
                           </div>
                           <div className="text-[13px] text-slate-500">
@@ -1340,7 +1322,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                           <div className="text-[15px] font-bold text-slate-900 dark:text-white">
                             {partnerName} gửi{' '}
                             <span className="font-num text-teal-700 dark:text-teal-300">
-                              {fmt(cn.so_tien_kvnd)}k
+                              {fmt(cn.so_tien_kvnd)}
                             </span>
                           </div>
                           <div className="text-[13px] text-slate-500">
@@ -1412,7 +1394,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                           <div className="text-[15px] font-bold text-slate-900 dark:text-white">
                             {partnerName} đã ghi nhận nhận{' '}
                             <span className="font-num text-[#E53935] dark:text-[#FF6B6B]">
-                              {fmt(cn.so_tien_kvnd)}k
+                              {fmt(cn.so_tien_kvnd)}
                             </span>{' '}
                             từ bạn
                           </div>
@@ -1500,7 +1482,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                                   : 'text-[#E53935] dark:text-[#FF6B6B]'
                               }`}
                             >
-                              {fmt(cn.so_tien_kvnd)}k
+                              {fmt(cn.so_tien_kvnd)}
                             </span>
                           </div>
                           <div className="text-[13px] text-slate-500">
@@ -1569,18 +1551,18 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                           <div className="text-[15px] font-bold text-slate-900 dark:text-white">
                             {partnerName} đã sửa khoản chuyển:{' '}
                             <span className="font-num text-slate-500 line-through">
-                              {fmt(oldVal)}k
+                              {fmt(oldVal)}
                             </span>{' '}
                             →{' '}
                             <span className="font-num text-amber-700 dark:text-amber-300">
-                              {fmt(newVal)}k
+                              {fmt(newVal)}
                             </span>
                           </div>
                           <div className="text-[13px] text-slate-500">
                             {dateShort(cn.ngay)}
                             {cn.ghi_chu ? ` · ${cn.ghi_chu}` : ''}
                             {delta !== 0
-                              ? ` · Chênh lệch ${signed(delta)}k`
+                              ? ` · Chênh lệch ${signed(delta)}`
                               : ' · Thay đổi ngày / ghi chú'}
                           </div>
                         </div>
@@ -1636,7 +1618,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                         <div className="text-[15px] font-bold text-slate-900 dark:text-white">
                           {partnerName} đã xóa khoản chuyển{' '}
                           <span className="font-num text-[#E53935] dark:text-[#FF6B6B]">
-                            {fmt(oldVal)}k
+                            {fmt(oldVal)}
                           </span>
                         </div>
                         <div className="text-[13px] text-slate-500">
@@ -1761,7 +1743,6 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                             <div className="min-w-0">
                               <div className="text-[14.5px] font-semibold text-slate-900 dark:text-white truncate leading-tight">
                                 {a.ten}
-                                {a.tien_te === 'USD' ? ' (USD)' : ''}
                               </div>
                               <div className={`text-[12.5px] font-medium leading-tight mt-0.5 ${badge.cls}`}>
                                 {badge.text}
@@ -1785,7 +1766,6 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                                         }`}
                                       >
                                         {fmt(nat)}
-                                        {a.tien_te === 'USD' ? '$' : 'k'}
                                       </span>
                                     </div>
                                   ))

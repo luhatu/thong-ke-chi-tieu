@@ -13,7 +13,6 @@ import { BootData, DraftPreset, QueueItem, Transaction } from '../types';
 import {
   dateShort,
   dayLabel,
-  dong,
   fmt,
   numRaw,
   r1,
@@ -30,15 +29,12 @@ import {
   catLabel,
   catOk,
   defAcc,
-  dmById,
   findPartnerMatches,
   mainsTk,
   myAccs,
-  needAmt2,
   others,
   topCats,
   uname,
-  usdRate,
 } from '../lib/ledger';
 
 interface TransactionModalProps {
@@ -92,7 +88,6 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const [ngay, setNgay] = useState(today());
   const [calMonth, setCalMonth] = useState(today().slice(0, 7));
   const [amt, setAmt] = useState('');
-  const [amt2, setAmt2] = useState('');
   const [acc, setAcc] = useState('');
   const [dm, setDm] = useState('');
   const [to, setTo] = useState('');
@@ -154,7 +149,6 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     setNgay(d);
     setCalMonth(d.slice(0, 7));
     setAmt(p?.amt || '');
-    setAmt2(p?.amt2 || '');
     setNote(p?.note || '');
     setPartnerId('');
     setInitialPartnerId('');
@@ -182,7 +176,6 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       setNgay(editingTx.ngay);
       setCalMonth(editingTx.ngay.slice(0, 7));
       setAmt(String(editingTx.so_tien_nguyen_te));
-      setAmt2(editingTx.so_tien_den != null ? String(editingTx.so_tien_den) : '');
       if (editingTx.loai === 'chuyen_di') {
         setAcc(editingTx.tai_khoan_id);
         setTo(cn ? 'u:' + cn.den_nguoi_id : 'u:' + (otherUsers[0]?.id || ''));
@@ -217,15 +210,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const isReceiveFromUser =
     mode === 'chuyen' && acc.startsWith('from_u:');
   const selectedAcc = !isReceiveFromUser ? accById(D, acc) : null;
-  const unit = selectedAcc?.tien_te === 'USD' ? 'USD' : 'k';
   const parsedAmt = numRaw(amt);
-  const rate = usdRate(D);
-  const amtKvnd =
-    isFinite(parsedAmt) && parsedAmt > 0
-      ? unit === 'USD' && rate > 0
-        ? r1(parsedAmt * rate)
-        : r1(parsedAmt)
-      : 0;
+  const amtKvnd = isFinite(parsedAmt) && parsedAmt > 0 ? r1(parsedAmt) : 0;
 
   const partnerMatches = useMemo(() => {
     if (!isOpen || editingTx || !(amtKvnd > 0)) return [];
@@ -288,8 +274,6 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           c.trang_thai === 'cho_xac_nhan'
       )
     : [];
-  const dualCurrency =
-    mode === 'chuyen' && !isReceiveFromUser && needAmt2(D, acc, to);
 
   const shiftDate = (delta: number) => {
     const p = ngay.split('-').map(Number);
@@ -336,7 +320,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         const myAccId = editingTx.loai === 'chuyen_di' ? acc : to;
         const myAcc = accById(D, myAccId);
         if (!myAcc || myAcc.tien_te !== 'VND') {
-          setErr('Chuyển khoản thành viên gia đình chỉ hỗ trợ tài khoản VND.');
+          setErr('Tài khoản này chưa hỗ trợ chuyển khoản thành viên gia đình.');
           return;
         }
         const patch: Record<string, any> = {};
@@ -354,7 +338,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           return;
         }
         if (selectedTo?.tien_te !== 'VND') {
-          setErr('Nhận từ thành viên gia đình chỉ hỗ trợ tài khoản VND.');
+          setErr('Tài khoản này chưa hỗ trợ nhận từ thành viên gia đình.');
           return;
         }
       } else {
@@ -367,18 +351,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           return;
         }
         if (to.startsWith('u:') && selectedAcc?.tien_te !== 'VND') {
-          setErr('Chuyển cho người kia chỉ hỗ trợ tài khoản VND.');
+          setErr('Tài khoản này chưa hỗ trợ chuyển cho thành viên gia đình.');
           return;
         }
-      }
-      let parsedAmt2: number | undefined;
-      if (dualCurrency) {
-        const n2 = numRaw(amt2);
-        if (!(n2 > 0)) {
-          setErr('Nhập số tiền nhận thực tế theo tiền tệ đích.');
-          return;
-        }
-        parsedAmt2 = n2;
       }
       if (editingTx) {
         const patch: Record<string, any> = {};
@@ -388,13 +363,6 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         if (ngay !== editingTx.ngay) patch.ngay = ngay;
         if (note.trim() !== (editingTx.ghi_chu || ''))
           patch.ghi_chu = note.trim();
-        if (
-          dualCurrency &&
-          parsedAmt2 !== undefined &&
-          parsedAmt2 !== editingTx.so_tien_den
-        ) {
-          patch.so_tien_den = parsedAmt2;
-        }
         onSaveEdit(editingTx, patch);
       } else {
         const pendingMatch = partnerMatches.find(
@@ -406,7 +374,6 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           dm: '',
           to,
           amt: parsedAmt,
-          amt2: parsedAmt2,
           note: note.trim(),
           cnId: preset?.cnId,
           matchCnId: pendingMatch?.cn?.id,
@@ -512,10 +479,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                       : 'text-slate-800 dark:text-slate-100'
                   }`}
                 >
-                  {fmt(editingTx.so_tien_nguyen_te)}{' '}
-                  {accById(D, editingTx.tai_khoan_id)?.tien_te === 'USD'
-                    ? 'USD'
-                    : 'k'}
+                  {fmt(editingTx.so_tien_nguyen_te)}
                 </span>
               </div>
               <div className="text-[15px] font-semibold text-slate-900 dark:text-white">
@@ -862,44 +826,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                           : 'text-slate-900 dark:text-white'
                       }`}
                     />
-                    <span className="text-sm font-semibold text-slate-500 shrink-0">
-                      {unit}
-                    </span>
                   </div>
-                </div>
-                <div className="flex flex-wrap items-center justify-between mt-1.5 gap-x-2 gap-y-1.5">
-                  <span className="text-[13px] text-slate-400">
-                    {isFinite(parsedAmt) && parsedAmt > 0
-                      ? unit === 'USD'
-                        ? rate > 0
-                          ? `≈ ${dong(parsedAmt * rate)}`
-                          : ''
-                        : `= ${dong(parsedAmt)}`
-                      : unit === 'k'
-                      ? 'Đơn vị nghìn đồng'
-                      : 'Đơn vị USD'}
-                  </span>
-                  {!isReadOnly && unit === 'k' && (
-                    <div className="flex flex-wrap items-center justify-end gap-1 ml-auto">
-                      {(editingTx ? [-50, 50, 100, 500] : [50, 100, 500]).map((v) => (
-                        <button
-                          key={v}
-                          type="button"
-                          onClick={() => {
-                            const cur = numRaw(amt);
-                            const next = Math.max(
-                              0,
-                              (isFinite(cur) && cur > 0 ? cur : 0) + v
-                            );
-                            setAmt(next > 0 ? String(next) : '');
-                          }}
-                          className="px-2 py-1 rounded-md text-[13px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
-                        >
-                          {v > 0 ? `+${v}k` : `${v}k`}
-                        </button>
-                      ))}
-                    </div>
-                  )}
                 </div>
                 {mode === 'chuyen' &&
                   !isReceiveFromUser &&
@@ -907,17 +834,14 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   selectedAcc &&
                   selectedTo &&
                   isFinite(parsedAmt) &&
-                  parsedAmt > 0 &&
-                  !dualCurrency && (
+                  parsedAmt > 0 && (
                     <div className="mt-1.5 text-[13px] flex flex-wrap items-center gap-x-2 gap-y-0.5">
                       <span className="font-num font-semibold text-[#E53935] dark:text-[#FF6B6B]">
-                        −{fmt(parsedAmt)}
-                        {unit === 'USD' ? '$' : 'k'} ({selectedAcc.ten})
+                        −{fmt(parsedAmt)} ({selectedAcc.ten})
                       </span>
                       <span className="text-slate-400">→</span>
                       <span className="font-num font-semibold text-[#2563EB] dark:text-[#60A5FA]">
-                        +{fmt(parsedAmt)}
-                        {unit === 'USD' ? '$' : 'k'} ({selectedTo.ten})
+                        +{fmt(parsedAmt)} ({selectedTo.ten})
                       </span>
                     </div>
                   )}
@@ -954,9 +878,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     {sourceUser
                       ? `Nhận từ ${sourceUser.ten}`
                       : selectedAcc
-                      ? `${accFullName(D, selectedAcc)}${
-                          selectedAcc.tien_te === 'USD' ? ' (USD)' : ''
-                        }`
+                      ? accFullName(D, selectedAcc)
                       : 'Chọn tài khoản'}
                   </span>
                 </div>
@@ -968,7 +890,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   {mode === 'chuyen' && !editingTx && otherUsers.length > 0 && (
                     <div>
                       <div className="text-[13px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
-                        Nhận từ thành viên gia đình (chỉ VND)
+                        Nhận từ thành viên gia đình
                       </div>
                       <div className="grid grid-cols-2 gap-1.5">
                         {otherUsers.map((u) => {
@@ -1054,10 +976,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                                   className="w-2 h-2 rounded-full shrink-0"
                                   style={{ backgroundColor: accColor(D, a) }}
                                 />
-                                <span className="truncate">
-                                  {a.ten}
-                                  {a.tien_te === 'USD' ? ' ($)' : ''}
-                                </span>
+                                <span className="truncate">{a.ten}</span>
                               </button>
                             );
                           })}
@@ -1092,9 +1011,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                         {targetUser
                           ? `Chuyển cho ${targetUser.ten}`
                           : selectedTo
-                          ? `${accFullName(D, selectedTo)}${
-                              selectedTo.tien_te === 'USD' ? ' (USD)' : ''
-                            }`
+                          ? accFullName(D, selectedTo)
                           : 'Chọn đích đến'}
                       </span>
                     </div>
@@ -1141,10 +1058,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                                         backgroundColor: accColor(D, a),
                                       }}
                                     />
-                                    <span className="truncate">
-                                      {a.ten}
-                                      {a.tien_te === 'USD' ? ' ($)' : ''}
-                                    </span>
+                                    <span className="truncate">{a.ten}</span>
                                   </button>
                                 );
                               })}
@@ -1155,7 +1069,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                       {!editingTx && !isReceiveFromUser && otherUsers.length > 0 && (
                         <div>
                           <div className="text-[13px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
-                            Chuyển cho thành viên gia đình (chỉ VND)
+                            Chuyển cho thành viên gia đình
                           </div>
                           <div className="grid grid-cols-2 gap-1.5">
                             {otherUsers.map((u) => {
@@ -1197,7 +1111,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                         >
                           <div className="min-w-0">
                             <div className="font-num text-[15px] font-bold text-teal-700 dark:text-teal-300">
-                              +{fmt(c.so_tien_kvnd)}k
+                              +{fmt(c.so_tien_kvnd)}
                             </div>
                             <div className="text-[13px] text-slate-500 truncate">
                               {dateShort(c.ngay)}
@@ -1215,27 +1129,6 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                           )}
                         </div>
                       ))}
-                    </div>
-                  )}
-
-                  {dualCurrency && (
-                    <div className="flex items-center justify-between gap-2 py-2 border-b border-slate-100 dark:border-slate-800">
-                      <span className="text-[13px] font-medium text-slate-500 w-20 sm:w-24 shrink-0">
-                        Số tiền nhận
-                      </span>
-                      <div className="flex items-baseline gap-1.5 flex-1 min-w-0 justify-end">
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          value={amt2}
-                          onChange={(e) => setAmt2(e.target.value)}
-                          placeholder="0"
-                          className="font-num text-right text-lg font-bold flex-1 min-w-0 w-full bg-transparent text-slate-900 dark:text-white focus:outline-none"
-                        />
-                        <span className="text-[13px] font-semibold text-slate-500 shrink-0">
-                          {selectedTo?.tien_te === 'USD' ? 'USD' : 'k'}
-                        </span>
-                      </div>
                     </div>
                   )}
                 </>
@@ -1405,7 +1298,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                               {m.label}
                             </span>
                             <span className="font-num text-[14px] font-bold text-amber-700 dark:text-amber-300 shrink-0">
-                              {fmt(amtKvnd)}k
+                              {fmt(amtKvnd)}
                             </span>
                           </div>
                           {m.sublabel && (

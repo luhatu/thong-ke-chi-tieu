@@ -148,7 +148,7 @@ function AppInner() {
     Record<string, { acc?: string; dm?: string; to?: string }>
   >(() => LS.get('ctgd_last2', {}));
 
-  const [tab, setTab] = useState<AppTab>('trans');
+  const [tab, setTab] = useState<AppTab>('stats');
   const [settingsSection, setSettingsSection] = useState<
     'tk' | 'chi' | 'thu' | 'kh'
   >('tk');
@@ -500,8 +500,8 @@ function AppInner() {
       if (res) {
         showToast(
           p.skipNotify
-            ? `Đã ghi nhận ${fmt(p.amt)}k từ ${uname(D, uid)} (đã khớp).`
-            : `Đã ghi nhận ${fmt(p.amt)}k từ ${uname(D, uid)} & đồng bộ bên ${uname(D, uid)}.`,
+            ? `Đã ghi nhận ${fmt(p.amt)} từ ${uname(D, uid)} (đã khớp).`
+            : `Đã ghi nhận ${fmt(p.amt)} từ ${uname(D, uid)} & đồng bộ bên ${uname(D, uid)}.`,
           'ok'
         );
         loadBcNet();
@@ -524,8 +524,8 @@ function AppInner() {
       if (res) {
         showToast(
           p.skipNotify
-            ? `Đã ghi chuyển ${fmt(p.amt)}k cho ${uname(D, uid)} (đã khớp).`
-            : `Đã chuyển ${fmt(p.amt)}k & tự ghi bên ${uname(D, uid)}.`,
+            ? `Đã ghi chuyển ${fmt(p.amt)} cho ${uname(D, uid)} (đã khớp).`
+            : `Đã chuyển ${fmt(p.amt)} & tự ghi bên ${uname(D, uid)}.`,
           'ok'
         );
         loadBcNet();
@@ -560,8 +560,8 @@ function AppInner() {
     }
     const label =
       mode === 'chuyen'
-        ? `Chuyển ${fmt(p.amt)}k`
-        : `${mode === 'chi' ? '−' : '+'}${fmt(p.amt)}k · ${catLabel(
+        ? `Chuyển ${fmt(p.amt)}`
+        : `${mode === 'chi' ? '−' : '+'}${fmt(p.amt)} · ${catLabel(
             D,
             p.dm
           )}`;
@@ -728,8 +728,8 @@ function AppInner() {
     icon: React.ComponentType<{ className?: string }>;
     badge?: number;
   }[] = [
-    { id: 'trans', label: 'Sổ', icon: BookOpen },
     { id: 'stats', label: 'Thống kê', icon: BarChart3 },
+    { id: 'trans', label: 'Sổ', icon: BookOpen },
     { id: 'accounts', label: 'Tài sản', icon: Wallet, badge: pendingCnCount },
     { id: 'more', label: 'Khác', icon: Settings },
   ];
@@ -937,10 +937,6 @@ function AppInner() {
               onSaveUserRename={async (ten) => {
                 const res = await runOnline('user.rename', { ten });
                 if (res) showToast('Đã lưu tên mới.', 'ok');
-              }}
-              onSaveUsdRate={async (rate) => {
-                const res = await runOnline('tg.set', { rate });
-                if (res) showToast('Đã lưu tỷ giá USD.', 'ok');
               }}
               onResetKey={async () => {
                 const res = await runOnline('key.reset', {});
