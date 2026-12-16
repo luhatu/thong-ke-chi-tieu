@@ -899,10 +899,10 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                           type="button"
                           onClick={() => onMonthChange(b.ym)}
                           aria-label={`Xem tháng ${label}`}
-                          className={`group flex flex-col items-center rounded-xl transition-colors cursor-pointer pb-1 ${
+                          className={`group flex flex-col items-center rounded-xl transition-colors cursor-pointer pb-1 border-2 ${
                             isSel
-                              ? 'bg-amber-50/80 dark:bg-amber-900/20 ring-1.5 ring-amber-400 dark:ring-amber-500/80'
-                              : 'hover:bg-slate-50/90 dark:hover:bg-slate-800/40'
+                              ? 'bg-amber-100/90 dark:bg-amber-900/45 border-amber-500 dark:border-amber-400 shadow-xs'
+                              : 'border-transparent hover:bg-slate-50/90 dark:hover:bg-slate-800/40'
                           }`}
                         >
                           {/* Top positive half + bottom negative half = 168px / 184px */}

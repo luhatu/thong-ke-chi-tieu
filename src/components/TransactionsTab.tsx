@@ -14,7 +14,6 @@ import {
   fmt,
   fmtInt,
   r1,
-  r2,
   shiftMonth,
   today,
 } from '../lib/format';
@@ -29,6 +28,7 @@ import {
   catLabel,
   computeLedger,
   dmById,
+  mainsTk,
   myAccs,
   tacDong,
   uname,
@@ -50,6 +50,52 @@ interface TransactionsTabProps {
   onGoAccounts?: () => void;
 }
 
+function niceAxisMax(rawMax: number): number {
+  if (!(rawMax > 0)) return 1000;
+  const exp = Math.floor(Math.log10(rawMax));
+  const base = Math.pow(10, exp);
+  const frac = rawMax / base;
+  const niceFrac =
+    frac <= 1.2
+      ? 1.2
+      : frac <= 1.5
+      ? 1.5
+      : frac <= 2
+      ? 2
+      : frac <= 2.5
+      ? 2.5
+      : frac <= 3
+      ? 3
+      : frac <= 4
+      ? 4
+      : frac <= 5
+      ? 5
+      : frac <= 6
+      ? 6
+      : frac <= 8
+      ? 8
+      : 10;
+  return niceFrac * base;
+}
+
+function splitTwoLines(name: string): [string, string] {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length <= 1) return [name.trim(), ''];
+  if (words.length === 2) return [words[0], words[1]];
+  let bestIdx = 1;
+  let bestDiff = Infinity;
+  for (let i = 1; i < words.length; i++) {
+    const l1 = words.slice(0, i).join(' ').length;
+    const l2 = words.slice(i).join(' ').length;
+    const diff = Math.abs(l1 - l2);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      bestIdx = i;
+    }
+  }
+  return [words.slice(0, bestIdx).join(' '), words.slice(bestIdx).join(' ')];
+}
+
 export const TransactionsTab: React.FC<TransactionsTabProps> = ({
   D,
   q,
@@ -57,21 +103,55 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
   month,
   who,
   pendingCnCount = 0,
-  modalOpen = false,
   onMonthChange,
   onWhoChange,
   onSelectTx,
   onGoAccounts,
 }) => {
   const allAccs = useMemo(() => myAccs(D, true), [D]);
+  const allTxs = useMemo(() => viewGd(D, q), [D, q]);
 
-  const [viewMode, setViewMode] = useState<'month' | 'account' | 'search'>(
-    'month'
+  const [viewMode, setViewMode] = useState<'month' | 'account'>('month');
+  const [searchOpen, setSearchOpen] = useState(false);
+
+  // Month chart window state (independent of selected `month`)
+  const [windowEnd, setWindowEnd] = useState<string>(month);
+
+  // Account-group chart & sub-account selection state
+  const mainGroups = useMemo(() => {
+    const mains = mainsTk(D);
+    return mains.filter((m) => allAccs.some((a) => a.parent_id === m.id));
+  }, [D, allAccs]);
+
+  const [selectedGroupId, setSelectedGroupId] = useState<string>(() => {
+    const firstWithTx = mainGroups.find((m) => {
+      const childIds = new Set(
+        allAccs.filter((a) => a.parent_id === m.id).map((a) => a.id)
+      );
+      return allTxs.some(
+        (t) =>
+          t.trang_thai === 'ok' &&
+          (childIds.has(t.tai_khoan_id) || childIds.has(t.tai_khoan_den_id))
+      );
+    });
+    return firstWithTx?.id || mainGroups[0]?.id || '';
+  });
+
+  const [groupWindowStart, setGroupWindowStart] = useState(0);
+  const lastAccByGroupRef = useRef<Record<string, string>>({});
+
+  const pickDefaultAccForGroup = (groupId: string): string => {
+    const saved = lastAccByGroupRef.current[groupId];
+    const kids = allAccs.filter((a) => a.parent_id === groupId);
+    if (saved && kids.some((k) => k.id === saved)) return saved;
+    return kids.find((k) => k.trang_thai === 'mo')?.id || kids[0]?.id || '';
+  };
+
+  const [selectedAccId, setSelectedAccId] = useState<string>(() =>
+    pickDefaultAccForGroup(selectedGroupId)
   );
-  const [selectedAccId, setSelectedAccId] = useState<string>(
-    () => allAccs.find((a) => a.trang_thai === 'mo')?.id || allAccs[0]?.id || ''
-  );
-  const [accAllMonths, setAccAllMonths] = useState(true);
+
+  // Search state
   const [search, setSearch] = useState('');
   const [searchAllMonths, setSearchAllMonths] = useState(true);
   const [searchFilterOpen, setSearchFilterOpen] = useState(false);
@@ -80,30 +160,78 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
   const [fltLoai, setFltLoai] = useState('');
   const [visibleLimit, setVisibleLimit] = useState(120);
 
-  const swipeStartRef = useRef<{ x: number; y: number; time: number } | null>(
+  const chartSwipeRef = useRef<{ x: number; y: number; time: number } | null>(
     null
   );
+  const lastWheelAtRef = useRef(0);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
-  const effectiveAccId =
-    viewMode === 'account'
-      ? selectedAccId
-      : viewMode === 'search'
-      ? fltAcc
-      : '';
-  const isAllMonths =
-    viewMode === 'account'
-      ? accAllMonths
-      : viewMode === 'search'
-      ? searchAllMonths
-      : false;
-  const monthStepperActive = !isAllMonths;
+  // Ensure valid group & sub-account if D changes
+  useEffect(() => {
+    if (!mainGroups.length) return;
+    if (!mainGroups.some((m) => m.id === selectedGroupId)) {
+      const nextG = mainGroups[0].id;
+      setSelectedGroupId(nextG);
+      setSelectedAccId(pickDefaultAccForGroup(nextG));
+    } else if (
+      !allAccs.some((a) => a.id === selectedAccId && a.parent_id === selectedGroupId)
+    ) {
+      setSelectedAccId(pickDefaultAccForGroup(selectedGroupId));
+    }
+  }, [mainGroups, allAccs, selectedGroupId, selectedAccId]);
+
+  const activeGroupKids = useMemo(() => {
+    const kids = allAccs.filter((a) => a.parent_id === selectedGroupId);
+    return kids.filter(
+      (a) =>
+        a.trang_thai === 'mo' ||
+        a.id === selectedAccId ||
+        allTxs.some(
+          (t) =>
+            t.trang_thai === 'ok' &&
+            (t.tai_khoan_id === a.id || t.tai_khoan_den_id === a.id)
+        )
+    );
+  }, [allAccs, selectedGroupId, selectedAccId, allTxs]);
+
+  const handleSelectGroup = (gid: string) => {
+    setSelectedGroupId(gid);
+    const nextAcc = pickDefaultAccForGroup(gid);
+    setSelectedAccId(nextAcc);
+    if (nextAcc) lastAccByGroupRef.current[gid] = nextAcc;
+  };
+
+  const handleSelectAcc = (accId: string) => {
+    setSelectedAccId(accId);
+    if (selectedGroupId) {
+      lastAccByGroupRef.current[selectedGroupId] = accId;
+    }
+  };
+
+  const openSearch = () => {
+    setSearchOpen(true);
+    window.requestAnimationFrame(() => {
+      searchInputRef.current?.focus();
+    });
+  };
+
+  const closeSearch = () => {
+    setSearchOpen(false);
+  };
+
+  const effectiveAccId = searchOpen
+    ? fltAcc
+    : viewMode === 'account'
+    ? selectedAccId
+    : '';
+  const isAllMonths = searchOpen
+    ? searchAllMonths
+    : viewMode === 'account';
 
   const filteredAcc = useMemo(
     () => (effectiveAccId ? accById(D, effectiveAccId) : undefined),
     [D, effectiveAccId]
   );
-  const roundFiltered = (n: number) => r1(n);
 
   const topCatsAll = useMemo(
     () =>
@@ -116,30 +244,14 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
   const currentYm = (D.today || today()).slice(0, 7);
   const currentYearStr = currentYm.slice(0, 4);
 
-  const enterAccountMode = () => {
-    setViewMode('account');
-    if (!selectedAccId || !accById(D, selectedAccId)) {
-      const def =
-        allAccs.find((a) => a.trang_thai === 'mo')?.id || allAccs[0]?.id || '';
-      setSelectedAccId(def);
-    }
-  };
-
-  const enterSearchMode = () => {
-    setViewMode('search');
-    window.requestAnimationFrame(() => {
-      searchInputRef.current?.focus();
-    });
-  };
-
   useEffect(() => {
     setVisibleLimit(120);
   }, [
     viewMode,
+    searchOpen,
     month,
     who,
     selectedAccId,
-    accAllMonths,
     search,
     searchAllMonths,
     fltAcc,
@@ -147,53 +259,216 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
     fltLoai,
   ]);
 
+  const isValidLedgerTx = (t: Transaction) => {
+    if (t.trang_thai !== 'ok') return false;
+    if (
+      t.chuyen_id &&
+      ['chuyen_di', 'chuyen_den', 'chuyen_hoan'].includes(t.loai)
+    ) {
+      const c = D.cn.find((x) => x.id === t.chuyen_id);
+      if (c && c.trang_thai === 'da_huy') return false;
+    }
+    if (who === 'me' && t.nguoi_id !== D.me.id) return false;
+    return true;
+  };
+
+  // Month chart bounds (bounded to max 1 extra shift past first/last data month)
+  const { minWindowEnd, maxWindowEnd } = useMemo(() => {
+    let firstYm = '';
+    let lastYm = '';
+    for (const t of allTxs) {
+      if (!isValidLedgerTx(t)) continue;
+      if (t.loai === 'mo_dau' || t.loai === 'dinh_gia_lai') continue;
+      const ym = t.ngay.slice(0, 7);
+      if (!firstYm || ym < firstYm) firstYm = ym;
+      if (!lastYm || ym > lastYm) lastYm = ym;
+    }
+    if (!firstYm) firstYm = currentYm;
+    if (!lastYm) lastYm = currentYm;
+    const plus2 = shiftMonth(firstYm, 2);
+    const minEnd = plus2 <= lastYm ? plus2 : firstYm;
+    const maxEnd = shiftMonth(lastYm, 3);
+    return { minWindowEnd: minEnd, maxWindowEnd: maxEnd };
+  }, [allTxs, D.cn, D.me.id, who, currentYm]);
+
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (modalOpen || !monthStepperActive) return;
-      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
-      const el = document.activeElement as HTMLElement | null;
-      if (
-        el &&
-        (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) ||
-          el.isContentEditable)
-      ) {
-        return;
-      }
-      if (e.key === 'ArrowLeft') {
-        e.preventDefault();
-        onMonthChange(shiftMonth(month, -1));
-      } else if (e.key === 'ArrowRight') {
-        e.preventDefault();
-        onMonthChange(shiftMonth(month, 1));
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [month, modalOpen, monthStepperActive, onMonthChange]);
+    setWindowEnd((cur) => {
+      if (cur < minWindowEnd) return minWindowEnd;
+      if (cur > maxWindowEnd) return maxWindowEnd;
+      return cur;
+    });
+  }, [minWindowEnd, maxWindowEnd]);
 
-  const rows = useMemo(() => {
-    const kw = viewMode === 'search' ? search.trim().toLowerCase() : '';
-    const activeDm = viewMode === 'search' ? fltDm : '';
-    const activeLoai = viewMode === 'search' ? fltLoai : '';
+  const months6 = useMemo(
+    () => [-5, -4, -3, -2, -1, 0].map((d) => shiftMonth(windowEnd, d)),
+    [windowEnd]
+  );
 
-    return viewGd(D, q)
-      .filter((t) => {
-        if (t.trang_thai !== 'ok') return false;
-        if (!isAllMonths && !t.ngay.startsWith(month)) return false;
-        if (
-          t.chuyen_id &&
-          ['chuyen_di', 'chuyen_den', 'chuyen_hoan'].includes(t.loai)
-        ) {
-          const c = D.cn.find((x) => x.id === t.chuyen_id);
-          if (c && c.trang_thai === 'da_huy') return false;
+  const prevMonthRef = useRef(month);
+  useEffect(() => {
+    if (month !== prevMonthRef.current) {
+      prevMonthRef.current = month;
+      if (!months6.includes(month)) {
+        setWindowEnd(
+          month < minWindowEnd
+            ? minWindowEnd
+            : month > maxWindowEnd
+            ? maxWindowEnd
+            : month
+        );
+      }
+    }
+  }, [month, months6, minWindowEnd, maxWindowEnd]);
+
+  const canShiftMonthPast = windowEnd > minWindowEnd;
+  const canShiftMonthFuture = windowEnd < maxWindowEnd;
+
+  const shiftMonthWindow3 = (dir: -1 | 1) => {
+    setWindowEnd((cur) => {
+      if (dir === -1) {
+        if (cur <= minWindowEnd) return cur;
+        const next = shiftMonth(cur, -3);
+        return next < minWindowEnd ? minWindowEnd : next;
+      }
+      if (cur >= maxWindowEnd) return cur;
+      const next = shiftMonth(cur, 3);
+      return next > maxWindowEnd ? maxWindowEnd : next;
+    });
+  };
+
+  // Vào / Ra for a transaction when viewing Mọi tài khoản (Trong tháng) vs 1 tài khoản
+  const txInOutGlobal = (t: Transaction): { vao: number; ra: number } => {
+    if (t.loai === 'thu' || t.loai === 'chuyen_den' || t.loai === 'chuyen_hoan') {
+      return { vao: t.so_tien_kvnd, ra: 0 };
+    }
+    if (t.loai === 'chi' || t.loai === 'chuyen_di') {
+      return { vao: 0, ra: t.so_tien_kvnd };
+    }
+    return { vao: 0, ra: 0 };
+  };
+
+  const txInOutForFiltered = (t: Transaction): { vao: number; ra: number } => {
+    if (!filteredAcc) return txInOutGlobal(t);
+    if (t.loai === 'mo_dau' || t.loai === 'dinh_gia_lai') {
+      return { vao: 0, ra: 0 };
+    }
+    const impact = tacDong(t, filteredAcc.id);
+    if (impact > 0) return { vao: impact, ra: 0 };
+    if (impact < 0) return { vao: 0, ra: Math.abs(impact) };
+    return { vao: 0, ra: 0 };
+  };
+
+  // 6-Month Chart Data (Trong tháng)
+  const monthChartData = useMemo(() => {
+    const bars = months6.map((ym) => {
+      let vao = 0;
+      let ra = 0;
+      for (const t of allTxs) {
+        if (!isValidLedgerTx(t) || !t.ngay.startsWith(ym)) continue;
+        const io = txInOutGlobal(t);
+        vao += io.vao;
+        ra += io.ra;
+      }
+      return { ym, pos: r1(vao), neg: r1(ra) };
+    });
+    const rawMax = Math.max(...bars.map((b) => Math.max(b.pos, b.neg)), 0);
+    return { bars, axisMax: niceAxisMax(rawMax) };
+  }, [months6, allTxs, D.cn, D.me.id, who]);
+
+  // Selected month summary for corner display in Trong tháng chart
+  const selectedMonthFlow = useMemo(() => {
+    let vao = 0;
+    let ra = 0;
+    for (const t of allTxs) {
+      if (!isValidLedgerTx(t) || !t.ngay.startsWith(month)) continue;
+      const io = txInOutGlobal(t);
+      vao += io.vao;
+      ra += io.ra;
+    }
+    const vR = r1(vao);
+    const rR = r1(ra);
+    return { vao: vR, ra: rR, net: r1(vR - rR) };
+  }, [allTxs, month, D.cn, D.me.id, who]);
+
+  // Full-History Group Chart Data (Theo tài khoản)
+  const groupChartAll = useMemo(() => {
+    const bars = mainGroups.map((m) => {
+      const childIds = new Set(
+        allAccs.filter((a) => a.parent_id === m.id).map((a) => a.id)
+      );
+      let vao = 0;
+      let ra = 0;
+      for (const t of allTxs) {
+        if (!isValidLedgerTx(t)) continue;
+        if (t.loai === 'mo_dau' || t.loai === 'dinh_gia_lai') continue;
+        let net = 0;
+        if (childIds.has(t.tai_khoan_id)) {
+          net += tacDong(t, t.tai_khoan_id);
         }
-        if (who === 'me' && t.nguoi_id !== D.me.id) return false;
+        if (
+          t.tai_khoan_den_id &&
+          t.tai_khoan_den_id !== t.tai_khoan_id &&
+          childIds.has(t.tai_khoan_den_id)
+        ) {
+          net += tacDong(t, t.tai_khoan_den_id);
+        }
+        if (net > 0) vao += net;
+        else if (net < 0) ra += Math.abs(net);
+      }
+      return {
+        group: m,
+        color: accColor(D, m),
+        pos: r1(vao),
+        neg: r1(ra),
+        lines: splitTwoLines(m.ten),
+      };
+    });
+    const rawMax = Math.max(...bars.map((b) => Math.max(b.pos, b.neg)), 0);
+    return { bars, axisMax: niceAxisMax(rawMax) };
+  }, [mainGroups, allAccs, allTxs, D, who]);
+
+  const maxGroupWindowStart = Math.max(0, groupChartAll.bars.length - 7);
+  useEffect(() => {
+    setGroupWindowStart((s) => Math.min(s, maxGroupWindowStart));
+  }, [maxGroupWindowStart]);
+
+  const visibleGroupBars = useMemo(
+    () =>
+      groupChartAll.bars.slice(groupWindowStart, groupWindowStart + 7),
+    [groupChartAll.bars, groupWindowStart]
+  );
+
+  const selectedGroupBar = useMemo(
+    () => groupChartAll.bars.find((b) => b.group.id === selectedGroupId),
+    [groupChartAll.bars, selectedGroupId]
+  );
+
+  const shiftGroupWindow = (dir: -1 | 1) => {
+    setGroupWindowStart((cur) => {
+      const next = cur + dir * 3;
+      if (next < 0) return 0;
+      if (next > maxGroupWindowStart) return maxGroupWindowStart;
+      return next;
+    });
+  };
+
+  // Filtered transaction rows
+  const rows = useMemo(() => {
+    const kw = searchOpen ? search.trim().toLowerCase() : '';
+    const activeDm = searchOpen ? fltDm : '';
+    const activeLoai = searchOpen ? fltLoai : '';
+
+    return allTxs
+      .filter((t) => {
+        if (!isValidLedgerTx(t)) return false;
+        if (!isAllMonths && !t.ngay.startsWith(month)) return false;
         if (
           effectiveAccId &&
           t.tai_khoan_id !== effectiveAccId &&
           t.tai_khoan_den_id !== effectiveAccId
-        )
+        ) {
           return false;
+        }
         if (activeDm) {
           const d = dmById(D, t.danh_muc_id);
           if (!d || (d.id !== activeDm && d.parent_id !== activeDm)) return false;
@@ -220,8 +495,8 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
       );
   }, [
     D,
-    q,
-    viewMode,
+    allTxs,
+    searchOpen,
     month,
     isAllMonths,
     who,
@@ -230,39 +505,6 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
     fltLoai,
     search,
   ]);
-
-  const txInOutForFiltered = (t: Transaction): { vao: number; ra: number } => {
-    if (!filteredAcc) {
-      return {
-        vao: t.loai === 'thu' ? t.so_tien_kvnd : 0,
-        ra: t.loai === 'chi' ? t.so_tien_kvnd : 0,
-      };
-    }
-    if (t.loai === 'mo_dau' || t.loai === 'dinh_gia_lai') {
-      return { vao: 0, ra: 0 };
-    }
-    const impact = tacDong(t, filteredAcc.id);
-    if (impact > 0) return { vao: impact, ra: 0 };
-    if (impact < 0) return { vao: 0, ra: Math.abs(impact) };
-    return { vao: 0, ra: 0 };
-  };
-
-  const summary = useMemo(() => {
-    let vao = 0;
-    let ra = 0;
-    rows.forEach((t) => {
-      const f = txInOutForFiltered(t);
-      vao += f.vao;
-      ra += f.ra;
-    });
-    const vaoR = roundFiltered(vao);
-    const raR = roundFiltered(ra);
-    return {
-      vao: vaoR,
-      ra: raR,
-      net: roundFiltered(vaoR - raR),
-    };
-  }, [rows, filteredAcc]);
 
   const groupedByDay = useMemo(() => {
     const map = new Map<
@@ -277,8 +519,8 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
       }
       g.items.push(t);
       const f = txInOutForFiltered(t);
-      if (f.vao > 0) g.vao = roundFiltered(g.vao + f.vao);
-      if (f.ra > 0) g.ra = roundFiltered(g.ra + f.ra);
+      if (f.vao > 0) g.vao = r1(g.vao + f.vao);
+      if (f.ra > 0) g.ra = r1(g.ra + f.ra);
     });
     return [...map.values()];
   }, [rows, filteredAcc]);
@@ -329,8 +571,11 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
 
   const [yNum, mNum] = month.split('-').map(Number);
   const hasSearchFilter =
-    viewMode === 'search' && !!(fltAcc || fltDm || fltLoai || search.trim());
-  const netSummaryInt = Math.round(summary.net) || 0;
+    searchOpen && !!(fltAcc || fltDm || fltLoai || search.trim());
+  const isSelectedMonthVisible = months6.includes(month);
+  const isSelectedGroupVisible = visibleGroupBars.some(
+    (b) => b.group.id === selectedGroupId
+  );
 
   const renderTxDisplay = (t: Transaction) => {
     const acc = accById(D, t.tai_khoan_id);
@@ -340,7 +585,8 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
     const userTag = uname(D, t.nguoi_id);
     const isUnresolvedSync =
       cn?.trang_thai === 'cho_xac_nhan' ||
-      (cn?.trang_thai === 'cho_doi_chieu' && !(cn.ly_do || '').startsWith('info_'));
+      (cn?.trang_thai === 'cho_doi_chieu' &&
+        !(cn.ly_do || '').startsWith('info_'));
 
     let title = '';
     let subtitleParts: string[] = [];
@@ -462,91 +708,68 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
     };
   };
 
-  return (
-    <div
-      className="flex flex-col h-full"
-      onTouchStart={(e) => {
-        if (!monthStepperActive || e.touches.length !== 1) {
-          swipeStartRef.current = null;
-          return;
-        }
-        const targetEl = e.target as HTMLElement | null;
-        if (
-          targetEl &&
-          ['INPUT', 'TEXTAREA', 'SELECT'].includes(targetEl.tagName)
-        ) {
-          swipeStartRef.current = null;
-          return;
-        }
-        const t = e.touches[0];
-        swipeStartRef.current = {
-          x: t.clientX,
-          y: t.clientY,
-          time: Date.now(),
-        };
-      }}
-      onTouchEnd={(e) => {
-        const start = swipeStartRef.current;
-        swipeStartRef.current = null;
-        if (!monthStepperActive || !start || e.changedTouches.length !== 1)
-          return;
-        const t = e.changedTouches[0];
-        const dx = t.clientX - start.x;
-        const dy = t.clientY - start.y;
-        const dt = Date.now() - start.time;
-        if (
-          dt <= 600 &&
-          Math.abs(dx) >= 50 &&
-          Math.abs(dx) > Math.abs(dy) * 1.5
-        ) {
-          if (dx > 0) {
-            onMonthChange(shiftMonth(month, -1));
-          } else {
-            onMonthChange(shiftMonth(month, 1));
-          }
-        }
-      }}
-    >
-      {/* Header matching StatsTab: Row 1 (Month / Scope + Tôi|Cả nhà), Row 2 (3 modes), Row 3 (Contextual) */}
-      <div className="bg-white dark:bg-[#182026] border-b border-slate-200 dark:border-slate-800 px-3.5 pt-2 pb-2 space-y-1.5">
-        {/* Row 1 */}
-        <div className="flex items-center justify-between gap-2">
-          {monthStepperActive ? (
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => onMonthChange(shiftMonth(month, -1))}
-                aria-label="Tháng trước"
-                className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-              >
-                <ChevronLeft className="w-5 h-5" />
-              </button>
-              <span className="text-base font-bold text-slate-900 dark:text-white tabular-nums min-w-[84px] text-center">
-                T{mNum}/{yNum}
-              </span>
-              <button
-                type="button"
-                onClick={() => onMonthChange(shiftMonth(month, 1))}
-                aria-label="Tháng sau"
-                className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-              >
-                <ChevronRight className="w-5 h-5" />
-              </button>
-            </div>
-          ) : (
-            <div className="h-9 flex items-center">
-              <span className="text-base font-bold text-slate-900 dark:text-white">
-                {viewMode === 'account' ? 'Toàn bộ lịch sử' : 'Tìm toàn bộ'}
-              </span>
-            </div>
-          )}
+  const monthHalfTick = Math.round(monthChartData.axisMax / 2);
+  const groupHalfTick = Math.round(groupChartAll.axisMax / 2);
 
-          {/* Scope Toggle: Tôi | Cả nhà */}
+  return (
+    <div className="flex flex-col h-full">
+      {/* Compact Header: [Trong tháng | Theo tài khoản] + [Search] + [Tôi | Cả nhà] */}
+      <div className="bg-white dark:bg-[#182026] border-b border-slate-200 dark:border-slate-800 px-2.5 sm:px-4 py-2 space-y-2">
+        <div className="max-w-3xl mx-auto flex items-center justify-between gap-1.5 sm:gap-2">
+          <div className="flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-900 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setViewMode('month');
+                setSearchOpen(false);
+              }}
+              className={`px-2.5 sm:px-3.5 h-8 rounded-lg text-[12.5px] sm:text-[13px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                viewMode === 'month' && !searchOpen
+                  ? 'bg-white dark:bg-[#182026] text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              Trong tháng
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setViewMode('account');
+                setSearchOpen(false);
+              }}
+              className={`px-2.5 sm:px-3.5 h-8 rounded-lg text-[12.5px] sm:text-[13px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                viewMode === 'account' && !searchOpen
+                  ? 'bg-white dark:bg-[#182026] text-teal-700 dark:text-teal-300 shadow-xs'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              Theo tài khoản
+            </button>
+          </div>
+
+          {/* Center Search Icon Button */}
+          <button
+            type="button"
+            onClick={() => (searchOpen ? closeSearch() : openSearch())}
+            aria-label={searchOpen ? 'Đóng tìm kiếm' : 'Tìm kiếm lịch sử'}
+            className={`w-8 h-8 rounded-xl flex items-center justify-center border transition-colors shrink-0 cursor-pointer ${
+              searchOpen
+                ? 'bg-[#EF5350] text-white border-[#EF5350] shadow-xs'
+                : 'bg-slate-100 dark:bg-slate-900 border-transparent text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800'
+            }`}
+          >
+            {searchOpen ? (
+              <X className="w-4 h-4" />
+            ) : (
+              <Search className="w-4 h-4" />
+            )}
+          </button>
+
           <div className="flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-900 shrink-0">
             <button
               type="button"
               onClick={() => onWhoChange('me')}
-              className={`px-3 h-8 rounded-lg text-[13px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+              className={`px-2.5 sm:px-3 h-8 rounded-lg text-[12.5px] sm:text-[13px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 who === 'me'
                   ? 'bg-white dark:bg-[#182026] text-slate-900 dark:text-white shadow-xs'
                   : 'text-slate-500 dark:text-slate-400'
@@ -557,7 +780,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
             <button
               type="button"
               onClick={() => onWhoChange('all')}
-              className={`px-3 h-8 rounded-lg text-[13px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+              className={`px-2.5 sm:px-3 h-8 rounded-lg text-[12.5px] sm:text-[13px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 who === 'all'
                   ? 'bg-white dark:bg-[#182026] text-slate-900 dark:text-white shadow-xs'
                   : 'text-slate-500 dark:text-slate-400'
@@ -568,76 +791,9 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
           </div>
         </div>
 
-        {/* Row 2: 3-Mode Segmented Control */}
-        <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-900">
-          <button
-            type="button"
-            onClick={() => setViewMode('month')}
-            className={`h-9 px-1 rounded-lg text-[13px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-              viewMode === 'month'
-                ? 'bg-white dark:bg-[#182026] text-slate-900 dark:text-white shadow-xs'
-                : 'text-slate-500 dark:text-slate-400'
-            }`}
-          >
-            Theo tháng
-          </button>
-          <button
-            type="button"
-            onClick={enterAccountMode}
-            className={`h-9 px-1 rounded-lg text-[13px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-              viewMode === 'account'
-                ? 'bg-white dark:bg-[#182026] text-teal-700 dark:text-teal-300 shadow-xs'
-                : 'text-slate-500 dark:text-slate-400'
-            }`}
-          >
-            1 Tài khoản
-          </button>
-          <button
-            type="button"
-            onClick={enterSearchMode}
-            className={`h-9 px-1 rounded-lg text-[13px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-              viewMode === 'search'
-                ? 'bg-white dark:bg-[#182026] text-[#EF5350] shadow-xs'
-                : 'text-slate-500 dark:text-slate-400'
-            }`}
-          >
-            Tìm kiếm
-          </button>
-        </div>
-
-        {/* Row 3 (Contextual): 1 Tài khoản */}
-        {viewMode === 'account' && (
-          <div className="flex items-center gap-1.5 pt-0.5">
-            <select
-              value={selectedAccId}
-              onChange={(e) => setSelectedAccId(e.target.value)}
-              aria-label="Chọn tài khoản"
-              className="flex-1 min-w-0 h-9 px-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[13.5px] font-semibold text-slate-800 dark:text-slate-100 focus:outline-none focus:border-[#EF5350]"
-            >
-              {allAccs.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {accFullName(D, a)}
-                  {a.trang_thai !== 'mo' ? ' (đã đóng)' : ''}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              onClick={() => setAccAllMonths((v) => !v)}
-              className={`h-9 px-2.5 rounded-xl border text-[13px] font-semibold shrink-0 whitespace-nowrap cursor-pointer transition-colors ${
-                accAllMonths
-                  ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
-                  : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
-              }`}
-            >
-              {accAllMonths ? 'Mọi tháng' : 'Theo tháng'}
-            </button>
-          </div>
-        )}
-
-        {/* Row 3 (Contextual): Tìm kiếm */}
-        {viewMode === 'search' && (
-          <div className="space-y-1.5 pt-0.5">
+        {/* Slide-down Full-History Search Bar */}
+        {searchOpen && (
+          <div className="max-w-3xl mx-auto space-y-1.5 pt-0.5">
             <div className="flex items-center gap-1.5">
               <div className="relative flex-1 min-w-0">
                 <Search className="w-4 h-4 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
@@ -669,7 +825,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                     : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
                 }`}
               >
-                {searchAllMonths ? 'Mọi tháng' : 'Theo tháng'}
+                {searchAllMonths ? 'Mọi tháng' : `T${mNum}/${yNum}`}
               </button>
               <button
                 type="button"
@@ -727,36 +883,517 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
         )}
       </div>
 
-      {/* Money Manager 3-Column Summary Strip: Vào | Ra | Chênh lệch */}
-      <div className="grid grid-cols-3 bg-white dark:bg-[#182026] border-b border-slate-200 dark:border-slate-800 divide-x divide-slate-100 dark:divide-slate-800">
-        <div className="py-1.5 px-1.5 sm:px-2.5 text-center min-w-0">
-          <div className="text-[13px] text-slate-500 dark:text-slate-400 leading-tight">
-            Vào
-          </div>
-          <div className="font-num text-[14.5px] sm:text-[15.5px] font-bold text-[#2563EB] dark:text-[#60A5FA] truncate leading-tight mt-0.5">
-            {fmtInt(summary.vao)}
-          </div>
-        </div>
-        <div className="py-1.5 px-1.5 sm:px-2.5 text-center min-w-0">
-          <div className="text-[13px] text-slate-500 dark:text-slate-400 leading-tight">
-            Ra
-          </div>
-          <div className="font-num text-[14.5px] sm:text-[15.5px] font-bold text-[#E53935] dark:text-[#FF6B6B] truncate leading-tight mt-0.5">
-            {fmtInt(summary.ra)}
-          </div>
-        </div>
-        <div className="py-1.5 px-1.5 sm:px-2.5 text-center min-w-0">
-          <div className="text-[13px] text-slate-500 dark:text-slate-400 leading-tight">
-            Chênh lệch
-          </div>
-          <div className="font-num text-[14.5px] sm:text-[15.5px] font-bold text-slate-900 dark:text-white truncate leading-tight mt-0.5">
-            {(netSummaryInt > 0 ? '+' : netSummaryInt < 0 ? '−' : '') +
-              fmtInt(Math.abs(netSummaryInt))}
-          </div>
-        </div>
-      </div>
+      {/* Pinned Chart Area (only when search bar is closed) */}
+      {!searchOpen && (
+        <div className="bg-white dark:bg-[#182026] border-b border-slate-200 dark:border-slate-800 px-2 sm:px-4 pt-2 pb-2">
+          <div className="max-w-3xl mx-auto space-y-2">
+            {viewMode === 'month' ? (
+              /* Pinned 6-Month Diverging Column Chart (Trong tháng) */
+              <div
+                className="select-none"
+                onTouchStart={(e) => {
+                  if (e.touches.length !== 1) {
+                    chartSwipeRef.current = null;
+                    return;
+                  }
+                  const t = e.touches[0];
+                  chartSwipeRef.current = {
+                    x: t.clientX,
+                    y: t.clientY,
+                    time: Date.now(),
+                  };
+                }}
+                onTouchEnd={(e) => {
+                  const start = chartSwipeRef.current;
+                  chartSwipeRef.current = null;
+                  if (!start || e.changedTouches.length !== 1) return;
+                  const t = e.changedTouches[0];
+                  const dx = t.clientX - start.x;
+                  const dy = t.clientY - start.y;
+                  const dt = Date.now() - start.time;
+                  if (
+                    dt <= 600 &&
+                    Math.abs(dx) >= 40 &&
+                    Math.abs(dx) > Math.abs(dy) * 1.4
+                  ) {
+                    shiftMonthWindow3(dx > 0 ? -1 : 1);
+                  }
+                }}
+                onWheel={(e) => {
+                  const useHorizontal =
+                    Math.abs(e.deltaX) > Math.abs(e.deltaY) &&
+                    Math.abs(e.deltaX) > 12;
+                  const useShift = e.shiftKey && Math.abs(e.deltaY) > 12;
+                  if (!useHorizontal && !useShift) return;
+                  e.preventDefault();
+                  const now = Date.now();
+                  if (now - lastWheelAtRef.current < 320) return;
+                  lastWheelAtRef.current = now;
+                  const delta = useHorizontal ? e.deltaX : e.deltaY;
+                  shiftMonthWindow3(delta > 0 ? 1 : -1);
+                }}
+              >
+                <div className="flex items-center gap-0.5 sm:gap-1">
+                  <button
+                    type="button"
+                    disabled={!canShiftMonthPast}
+                    onClick={() => shiftMonthWindow3(-1)}
+                    aria-label="Lùi 3 tháng"
+                    className={`w-5 sm:w-6 h-14 rounded-lg flex items-center justify-center shrink-0 transition-opacity ${
+                      canShiftMonthPast
+                        ? 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer'
+                        : 'text-slate-300 dark:text-slate-700 opacity-35 cursor-default'
+                    }`}
+                  >
+                    <ChevronLeft className="w-4 h-4 sm:w-5 sm:h-5" />
+                  </button>
 
-      {/* Scrollable Body */}
+                  {/* Plot Frame with inside Y-axis & inside top-right corner summary */}
+                  <div className="flex-1 min-w-0 relative">
+                    {/* Top-left pill if selected month scrolled out of view */}
+                    {!isSelectedMonthVisible && (
+                      <button
+                        type="button"
+                        onClick={() => setWindowEnd(month)}
+                        className="absolute left-1 top-0.5 z-20 px-1.5 py-0.5 rounded bg-slate-100/95 dark:bg-slate-800/95 text-[11.5px] font-semibold text-slate-600 dark:text-slate-300 shadow-xs cursor-pointer"
+                      >
+                        Về T{mNum}/{yNum}
+                      </button>
+                    )}
+
+                    {/* Top-right inside-chart summary: T12/2026: +Vào −Ra (Chênh) */}
+                    <div className="pointer-events-none absolute right-1 top-0.5 z-20 px-1.5 py-0.5 rounded bg-white/85 dark:bg-[#182026]/85 font-num text-[11.5px] sm:text-[12.5px] font-semibold flex items-center gap-1.5 shadow-2xs">
+                      <span className="text-slate-500 dark:text-slate-400">
+                        T{mNum}/{yNum}:
+                      </span>
+                      <span className="text-[#10B981]">
+                        +{fmtInt(selectedMonthFlow.vao)}
+                      </span>
+                      <span className="text-[#EF5350]">
+                        −{fmtInt(selectedMonthFlow.ra)}
+                      </span>
+                      <span className="text-slate-700 dark:text-slate-200">
+                        ({selectedMonthFlow.net > 0 ? '+' : selectedMonthFlow.net < 0 ? '−' : ''}
+                        {fmtInt(Math.abs(selectedMonthFlow.net))})
+                      </span>
+                    </div>
+
+                    {/* Horizontal Grid Lines + Inside Y-Axis Labels */}
+                    <div className="absolute inset-x-0 top-0 h-[146px] sm:h-[164px] pointer-events-none flex flex-col justify-between z-10">
+                      <div className="border-t border-slate-100 dark:border-slate-800/80 relative">
+                        <span className="font-num text-[11px] sm:text-[12px] text-slate-400 bg-white/85 dark:bg-[#182026]/85 px-0.5 rounded leading-none">
+                          +{fmtInt(monthChartData.axisMax)}
+                        </span>
+                      </div>
+                      <div className="border-t border-dashed border-slate-100 dark:border-slate-800/80 relative">
+                        <span className="font-num text-[11px] sm:text-[12px] text-slate-400 bg-white/85 dark:bg-[#182026]/85 px-0.5 rounded leading-none">
+                          +{fmtInt(monthHalfTick)}
+                        </span>
+                      </div>
+                      <div className="border-t border-slate-300 dark:border-slate-600 relative">
+                        <span className="font-num text-[11px] sm:text-[12px] font-semibold text-slate-500 bg-white/85 dark:bg-[#182026]/85 px-0.5 rounded leading-none">
+                          0
+                        </span>
+                      </div>
+                      <div className="border-t border-dashed border-slate-100 dark:border-slate-800/80 relative">
+                        <span className="font-num text-[11px] sm:text-[12px] text-slate-400 bg-white/85 dark:bg-[#182026]/85 px-0.5 rounded leading-none">
+                          −{fmtInt(monthHalfTick)}
+                        </span>
+                      </div>
+                      <div className="border-t border-slate-100 dark:border-slate-800/80 relative">
+                        <span className="font-num text-[11px] sm:text-[12px] text-slate-400 bg-white/85 dark:bg-[#182026]/85 px-0.5 rounded leading-none">
+                          −{fmtInt(monthChartData.axisMax)}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* 6 Clickable Month Columns */}
+                    <div className="relative grid grid-cols-6 gap-0.5 sm:gap-1.5">
+                      {monthChartData.bars.map((b) => {
+                        const isSel = b.ym === month;
+                        const posH =
+                          monthChartData.axisMax > 0
+                            ? Math.min(100, (b.pos / monthChartData.axisMax) * 100)
+                            : 0;
+                        const negH =
+                          monthChartData.axisMax > 0
+                            ? Math.min(100, (b.neg / monthChartData.axisMax) * 100)
+                            : 0;
+                        const [by, bm] = b.ym.split('-');
+
+                        return (
+                          <button
+                            key={b.ym}
+                            type="button"
+                            onClick={() => onMonthChange(b.ym)}
+                            aria-label={`Xem tháng ${bm}/${by}`}
+                            className={`group flex flex-col items-center rounded-xl transition-colors cursor-pointer pb-1 border-2 ${
+                              isSel
+                                ? 'bg-amber-100/90 dark:bg-amber-900/45 border-amber-500 dark:border-amber-400 shadow-xs'
+                                : 'border-transparent hover:bg-slate-50/90 dark:hover:bg-slate-800/40'
+                            }`}
+                          >
+                            <div className="w-full h-[146px] sm:h-[164px] flex flex-col items-center">
+                              <div className="w-full flex-1 flex items-end justify-center px-2 sm:px-3.5">
+                                <div
+                                  className="w-full max-w-[24px] rounded-t-sm bg-[#10B981] transition-all duration-200"
+                                  style={{
+                                    height:
+                                      b.pos > 0
+                                        ? `${Math.max(3, posH)}%`
+                                        : '0%',
+                                  }}
+                                />
+                              </div>
+                              <div className="w-full flex-1 flex items-start justify-center px-2 sm:px-3.5">
+                                <div
+                                  className="w-full max-w-[24px] rounded-b-sm bg-[#EF5350] transition-all duration-200"
+                                  style={{
+                                    height:
+                                      b.neg > 0
+                                        ? `${Math.max(3, negH)}%`
+                                        : '0%',
+                                  }}
+                                />
+                              </div>
+                            </div>
+
+                            <div className="mt-1 flex flex-col items-center leading-[1.1] font-num">
+                              <span
+                                className={`text-[13px] sm:text-[14px] ${
+                                  isSel
+                                    ? 'font-bold text-slate-900 dark:text-white'
+                                    : 'font-semibold text-slate-600 dark:text-slate-300'
+                                }`}
+                              >
+                                {bm}
+                              </span>
+                              <span
+                                className={`text-[11.5px] sm:text-[12.5px] ${
+                                  isSel
+                                    ? 'font-semibold text-slate-700 dark:text-slate-200'
+                                    : 'text-slate-400'
+                                }`}
+                              >
+                                {by.slice(2)}
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={!canShiftMonthFuture}
+                    onClick={() => shiftMonthWindow3(1)}
+                    aria-label="Tiến 3 tháng"
+                    className={`w-5 sm:w-6 h-14 rounded-lg flex items-center justify-center shrink-0 transition-opacity ${
+                      canShiftMonthFuture
+                        ? 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer'
+                        : 'text-slate-300 dark:text-slate-700 opacity-35 cursor-default'
+                    }`}
+                  >
+                    <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5" />
+                  </button>
+                </div>
+
+                <div className="mt-1 flex items-center justify-center gap-4 text-[12px] sm:text-[13px] text-slate-600 dark:text-slate-300">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-xs bg-[#10B981]" />
+                    Vào
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-xs bg-[#EF5350]" />
+                    Ra
+                  </span>
+                </div>
+              </div>
+            ) : (
+              /* Pinned 7-Group Full-History Chart (Theo tài khoản) + Sub-account tabs */
+              <div className="space-y-2">
+                <div
+                  className="select-none"
+                  onTouchStart={(e) => {
+                    if (groupChartAll.bars.length <= 7 || e.touches.length !== 1) {
+                      chartSwipeRef.current = null;
+                      return;
+                    }
+                    const t = e.touches[0];
+                    chartSwipeRef.current = {
+                      x: t.clientX,
+                      y: t.clientY,
+                      time: Date.now(),
+                    };
+                  }}
+                  onTouchEnd={(e) => {
+                    const start = chartSwipeRef.current;
+                    chartSwipeRef.current = null;
+                    if (
+                      groupChartAll.bars.length <= 7 ||
+                      !start ||
+                      e.changedTouches.length !== 1
+                    )
+                      return;
+                    const t = e.changedTouches[0];
+                    const dx = t.clientX - start.x;
+                    const dy = t.clientY - start.y;
+                    const dt = Date.now() - start.time;
+                    if (
+                      dt <= 600 &&
+                      Math.abs(dx) >= 40 &&
+                      Math.abs(dx) > Math.abs(dy) * 1.4
+                    ) {
+                      shiftGroupWindow(dx > 0 ? -1 : 1);
+                    }
+                  }}
+                  onWheel={(e) => {
+                    if (groupChartAll.bars.length <= 7) return;
+                    const useHorizontal =
+                      Math.abs(e.deltaX) > Math.abs(e.deltaY) &&
+                      Math.abs(e.deltaX) > 12;
+                    const useShift = e.shiftKey && Math.abs(e.deltaY) > 12;
+                    if (!useHorizontal && !useShift) return;
+                    e.preventDefault();
+                    const now = Date.now();
+                    if (now - lastWheelAtRef.current < 320) return;
+                    lastWheelAtRef.current = now;
+                    const delta = useHorizontal ? e.deltaX : e.deltaY;
+                    shiftGroupWindow(delta > 0 ? 1 : -1);
+                  }}
+                >
+                  <div className="flex items-center gap-0.5 sm:gap-1">
+                    {groupChartAll.bars.length > 7 && (
+                      <button
+                        type="button"
+                        disabled={groupWindowStart <= 0}
+                        onClick={() => shiftGroupWindow(-1)}
+                        aria-label="Nhóm trước"
+                        className={`w-5 sm:w-6 h-14 rounded-lg flex items-center justify-center shrink-0 transition-opacity ${
+                          groupWindowStart > 0
+                            ? 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer'
+                            : 'text-slate-300 dark:text-slate-700 opacity-35 cursor-default'
+                        }`}
+                      >
+                        <ChevronLeft className="w-4 h-4 sm:w-5 sm:h-5" />
+                      </button>
+                    )}
+
+                    {/* Plot Frame with inside Y-axis & top-right selected group summary */}
+                    <div className="flex-1 min-w-0 relative">
+                      {!isSelectedGroupVisible && selectedGroupBar && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const idx = groupChartAll.bars.findIndex(
+                              (b) => b.group.id === selectedGroupId
+                            );
+                            if (idx >= 0) {
+                              setGroupWindowStart(
+                                Math.min(idx, maxGroupWindowStart)
+                              );
+                            }
+                          }}
+                          className="absolute left-1 top-0.5 z-20 px-1.5 py-0.5 rounded bg-slate-100/95 dark:bg-slate-800/95 text-[11.5px] font-semibold text-slate-600 dark:text-slate-300 shadow-xs cursor-pointer"
+                        >
+                          Về {selectedGroupBar.group.ten}
+                        </button>
+                      )}
+
+                      {selectedGroupBar && (
+                        <div className="pointer-events-none absolute right-1 top-0.5 z-20 px-1.5 py-0.5 rounded bg-white/85 dark:bg-[#182026]/85 font-num text-[11.5px] sm:text-[12.5px] font-semibold flex items-center gap-1.5 shadow-2xs">
+                          <span className="text-slate-500 dark:text-slate-400">
+                            {selectedGroupBar.group.ten}:
+                          </span>
+                          <span className="text-[#2563EB] dark:text-[#60A5FA]">
+                            +{fmtInt(selectedGroupBar.pos)}
+                          </span>
+                          <span className="text-[#F97316]">
+                            −{fmtInt(selectedGroupBar.neg)}
+                          </span>
+                        </div>
+                      )}
+
+                      {/* Horizontal Grid Lines + Inside Y-Axis Labels */}
+                      <div className="absolute inset-x-0 top-0 h-[146px] sm:h-[164px] pointer-events-none flex flex-col justify-between z-10">
+                        <div className="border-t border-slate-100 dark:border-slate-800/80 relative">
+                          <span className="font-num text-[11px] sm:text-[12px] text-slate-400 bg-white/85 dark:bg-[#182026]/85 px-0.5 rounded leading-none">
+                            +{fmtInt(groupChartAll.axisMax)}
+                          </span>
+                        </div>
+                        <div className="border-t border-dashed border-slate-100 dark:border-slate-800/80 relative">
+                          <span className="font-num text-[11px] sm:text-[12px] text-slate-400 bg-white/85 dark:bg-[#182026]/85 px-0.5 rounded leading-none">
+                            +{fmtInt(groupHalfTick)}
+                          </span>
+                        </div>
+                        <div className="border-t border-slate-300 dark:border-slate-600 relative">
+                          <span className="font-num text-[11px] sm:text-[12px] font-semibold text-slate-500 bg-white/85 dark:bg-[#182026]/85 px-0.5 rounded leading-none">
+                            0
+                          </span>
+                        </div>
+                        <div className="border-t border-dashed border-slate-100 dark:border-slate-800/80 relative">
+                          <span className="font-num text-[11px] sm:text-[12px] text-slate-400 bg-white/85 dark:bg-[#182026]/85 px-0.5 rounded leading-none">
+                            −{fmtInt(groupHalfTick)}
+                          </span>
+                        </div>
+                        <div className="border-t border-slate-100 dark:border-slate-800/80 relative">
+                          <span className="font-num text-[11px] sm:text-[12px] text-slate-400 bg-white/85 dark:bg-[#182026]/85 px-0.5 rounded leading-none">
+                            −{fmtInt(groupChartAll.axisMax)}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* 7 Clickable Account Group Columns */}
+                      <div
+                        className="relative grid gap-0.5 sm:gap-1"
+                        style={{
+                          gridTemplateColumns: `repeat(${Math.max(
+                            visibleGroupBars.length,
+                            1
+                          )}, minmax(0, 1fr))`,
+                        }}
+                      >
+                        {visibleGroupBars.map((b) => {
+                          const isSel = b.group.id === selectedGroupId;
+                          const posH =
+                            groupChartAll.axisMax > 0
+                              ? Math.min(
+                                  100,
+                                  (b.pos / groupChartAll.axisMax) * 100
+                                )
+                              : 0;
+                          const negH =
+                            groupChartAll.axisMax > 0
+                              ? Math.min(
+                                  100,
+                                  (b.neg / groupChartAll.axisMax) * 100
+                                )
+                              : 0;
+                          const [line1, line2] = b.lines;
+
+                          return (
+                            <button
+                              key={b.group.id}
+                              type="button"
+                              onClick={() => handleSelectGroup(b.group.id)}
+                              aria-label={`Xem nhóm ${b.group.ten}`}
+                              className={`group flex flex-col items-center rounded-xl transition-colors cursor-pointer pb-1 border-2 ${
+                                isSel
+                                  ? 'bg-amber-100/90 dark:bg-amber-900/45 border-amber-500 dark:border-amber-400 shadow-xs'
+                                  : 'border-transparent hover:bg-slate-50/90 dark:hover:bg-slate-800/40'
+                              }`}
+                            >
+                              <div className="w-full h-[146px] sm:h-[164px] flex flex-col items-center">
+                                <div className="w-full flex-1 flex items-end justify-center px-1.5 sm:px-3">
+                                  <div
+                                    className="w-full max-w-[24px] rounded-t-sm bg-[#2563EB] transition-all duration-200"
+                                    style={{
+                                      height:
+                                        b.pos > 0
+                                          ? `${Math.max(3, posH)}%`
+                                          : '0%',
+                                    }}
+                                  />
+                                </div>
+                                <div className="w-full flex-1 flex items-start justify-center px-1.5 sm:px-3">
+                                  <div
+                                    className="w-full max-w-[24px] rounded-b-sm bg-[#F97316] transition-all duration-200"
+                                    style={{
+                                      height:
+                                        b.neg > 0
+                                          ? `${Math.max(3, negH)}%`
+                                          : '0%',
+                                    }}
+                                  />
+                                </div>
+                              </div>
+
+                              <div className="mt-1 flex flex-col items-center leading-[1.1] w-full px-0.5">
+                                <span
+                                  className={`text-[11px] sm:text-[12px] truncate max-w-full ${
+                                    isSel
+                                      ? 'font-bold text-slate-900 dark:text-white'
+                                      : 'font-semibold text-slate-600 dark:text-slate-300'
+                                  }`}
+                                >
+                                  {line1}
+                                </span>
+                                <span
+                                  className={`text-[10.5px] sm:text-[11.5px] truncate max-w-full min-h-[12px] ${
+                                    isSel
+                                      ? 'font-semibold text-slate-700 dark:text-slate-200'
+                                      : 'text-slate-400'
+                                  }`}
+                                >
+                                  {line2}
+                                </span>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {groupChartAll.bars.length > 7 && (
+                      <button
+                        type="button"
+                        disabled={groupWindowStart >= maxGroupWindowStart}
+                        onClick={() => shiftGroupWindow(1)}
+                        aria-label="Nhóm sau"
+                        className={`w-5 sm:w-6 h-14 rounded-lg flex items-center justify-center shrink-0 transition-opacity ${
+                          groupWindowStart < maxGroupWindowStart
+                            ? 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer'
+                            : 'text-slate-300 dark:text-slate-700 opacity-35 cursor-default'
+                        }`}
+                      >
+                        <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5" />
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="mt-1 flex items-center justify-center gap-4 text-[12px] sm:text-[13px] text-slate-600 dark:text-slate-300">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-xs bg-[#2563EB]" />
+                      Vào
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-xs bg-[#F97316]" />
+                      Ra
+                    </span>
+                  </div>
+                </div>
+
+                {/* Horizontal Scrollable Sub-Account Tabs */}
+                {activeGroupKids.length > 0 && (
+                  <div className="pt-1 border-t border-slate-100 dark:border-slate-800 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                    {activeGroupKids.map((a) => {
+                      const active = a.id === selectedAccId;
+                      return (
+                        <button
+                          key={a.id}
+                          type="button"
+                          onClick={() => handleSelectAcc(a.id)}
+                          className={`h-8 px-3 rounded-xl text-[13px] font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer border ${
+                            active
+                              ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white shadow-2xs'
+                              : 'bg-slate-50 dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                          }`}
+                        >
+                          {a.ten}
+                          {a.trang_thai !== 'mo' ? ' (đóng)' : ''}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Scrollable Body (NO horizontal touch swipe here) */}
       <div className="flex-1 overflow-y-auto overflow-x-hidden pb-24 lg:pb-8">
         <div className="max-w-3xl mx-auto p-2 sm:p-2.5 space-y-1.5">
           {pendingCnCount > 0 && onGoAccounts && (
@@ -782,7 +1419,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
               <p className="text-[15px] text-slate-500 dark:text-slate-400">
                 {hasSearchFilter
                   ? 'Không tìm thấy giao dịch phù hợp với từ khóa/bộ lọc.'
-                  : viewMode === 'account'
+                  : viewMode === 'account' && !searchOpen
                   ? 'Chưa có giao dịch nào cho tài khoản này.'
                   : isAllMonths
                   ? 'Chưa có giao dịch nào.'
@@ -863,7 +1500,9 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                             </div>
                           ) : (
                             <>
-                              <div className={`font-num text-[15px] font-bold ${d.amountClass}`}>
+                              <div
+                                className={`font-num text-[15px] font-bold ${d.amountClass}`}
+                              >
                                 {d.amountStr}
                               </div>
                               {filteredAcc && (
@@ -905,4 +1544,3 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
     </div>
   );
 };
-
