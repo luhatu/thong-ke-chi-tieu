@@ -410,21 +410,6 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
     return { bars, axisMax: niceAxisMax(rawMax) };
   }, [months6, allTxs, D.cn, D.me.id, who]);
 
-  // Selected month summary for corner display in Trong tháng chart
-  const selectedMonthFlow = useMemo(() => {
-    let vao = 0;
-    let ra = 0;
-    for (const t of allTxs) {
-      if (!isValidLedgerTx(t) || !t.ngay.startsWith(month)) continue;
-      const io = txInOutGlobal(t);
-      vao += io.vao;
-      ra += io.ra;
-    }
-    const vR = r1(vao);
-    const rR = r1(ra);
-    return { vao: vR, ra: rR, net: r1(vR - rR) };
-  }, [allTxs, month, D.cn, D.me.id, who]);
-
   // Full-History Group Chart Data (Theo tài khoản)
   const groupChartAll = useMemo(() => {
     const bars = mainGroups.map((m) => {
@@ -1007,128 +992,133 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                     <ChevronLeft className="w-4 h-4 sm:w-5 sm:h-5" />
                   </button>
 
-                  {/* Plot Frame with inside Y-axis & inside top-right corner summary */}
-                  <div className="flex-1 min-w-0 relative">
-                    {/* Top-right inside-chart summary: T12/2026: +Vào −Ra (Chênh) */}
-                    <div className="pointer-events-none absolute right-0.5 top-0.5 z-20 max-w-[74%] px-1.5 py-0.5 rounded bg-white/85 dark:bg-[#182026]/85 font-num text-[11px] sm:text-[12.5px] font-semibold flex flex-wrap items-center justify-end gap-x-1.5 gap-y-0 leading-tight shadow-2xs">
-                      <span className="text-slate-500 dark:text-slate-400">
-                        T{mNum}/{yNum}:
+                  {/* Y-Axis + 6 Clickable Month Columns */}
+                  <div className="flex-1 min-w-0 flex items-start">
+                    <div className="relative w-11 sm:w-14 shrink-0 mr-1.5 mt-5 h-[146px] sm:h-[164px] font-num text-[11px] sm:text-[12px] text-slate-400 leading-none pointer-events-none select-none">
+                      <span className="absolute right-0 top-0 whitespace-nowrap">
+                        +{fmtInt(monthChartData.axisMax)}
                       </span>
-                      <span className="text-[#10B981]">
-                        +{fmtInt(selectedMonthFlow.vao)}
+                      <span className="absolute right-0 top-1/4 -translate-y-1/2 whitespace-nowrap">
+                        +{fmtInt(monthHalfTick)}
                       </span>
-                      <span className="text-[#EF5350]">
-                        −{fmtInt(selectedMonthFlow.ra)}
+                      <span className="absolute right-0 top-1/2 -translate-y-1/2 font-semibold text-slate-500 whitespace-nowrap">
+                        0
                       </span>
-                      <span className="text-slate-700 dark:text-slate-200">
-                        ({selectedMonthFlow.net > 0 ? '+' : selectedMonthFlow.net < 0 ? '−' : ''}
-                        {fmtInt(Math.abs(selectedMonthFlow.net))})
+                      <span className="absolute right-0 top-3/4 -translate-y-1/2 whitespace-nowrap">
+                        −{fmtInt(monthHalfTick)}
+                      </span>
+                      <span className="absolute right-0 bottom-0 whitespace-nowrap">
+                        −{fmtInt(monthChartData.axisMax)}
                       </span>
                     </div>
 
-                    {/* Horizontal Grid Lines + Inside Y-Axis Labels (exact 0/25/50/75/100% alignment) */}
-                    <div className="absolute inset-x-0 top-0 h-[146px] sm:h-[164px] pointer-events-none z-10">
-                      <div className="absolute inset-x-0 top-0 border-t border-slate-100 dark:border-slate-800/80">
-                        <span className="absolute left-0 top-0.5 font-num text-[11px] sm:text-[12px] text-slate-400 bg-white/85 dark:bg-[#182026]/85 px-0.5 rounded leading-none">
-                          +{fmtInt(monthChartData.axisMax)}
-                        </span>
+                    <div className="flex-1 min-w-0 relative">
+                      {/* Horizontal Grid Lines (exact 0/25/50/75/100% alignment) */}
+                      <div className="absolute inset-x-0 top-5 h-[146px] sm:h-[164px] pointer-events-none">
+                        <div className="absolute inset-x-0 top-0 border-t border-slate-100 dark:border-slate-800/80" />
+                        <div className="absolute inset-x-0 top-1/4 border-t border-dashed border-slate-100 dark:border-slate-800/80" />
+                        <div className="absolute inset-x-0 top-1/2 border-t border-slate-300 dark:border-slate-600" />
+                        <div className="absolute inset-x-0 top-3/4 border-t border-dashed border-slate-100 dark:border-slate-800/80" />
+                        <div className="absolute inset-x-0 bottom-0 border-t border-slate-100 dark:border-slate-800/80" />
                       </div>
-                      <div className="absolute inset-x-0 top-1/4 border-t border-dashed border-slate-100 dark:border-slate-800/80">
-                        <span className="absolute left-0 -translate-y-1/2 font-num text-[11px] sm:text-[12px] text-slate-400 bg-white/85 dark:bg-[#182026]/85 px-0.5 rounded leading-none">
-                          +{fmtInt(monthHalfTick)}
-                        </span>
-                      </div>
-                      <div className="absolute inset-x-0 top-1/2 border-t border-slate-300 dark:border-slate-600">
-                        <span className="absolute left-0 -translate-y-1/2 font-num text-[11px] sm:text-[12px] font-semibold text-slate-500 bg-white/85 dark:bg-[#182026]/85 px-0.5 rounded leading-none">
-                          0
-                        </span>
-                      </div>
-                      <div className="absolute inset-x-0 top-3/4 border-t border-dashed border-slate-100 dark:border-slate-800/80">
-                        <span className="absolute left-0 -translate-y-1/2 font-num text-[11px] sm:text-[12px] text-slate-400 bg-white/85 dark:bg-[#182026]/85 px-0.5 rounded leading-none">
-                          −{fmtInt(monthHalfTick)}
-                        </span>
-                      </div>
-                      <div className="absolute inset-x-0 bottom-0 border-t border-slate-100 dark:border-slate-800/80">
-                        <span className="absolute left-0 bottom-0.5 font-num text-[11px] sm:text-[12px] text-slate-400 bg-white/85 dark:bg-[#182026]/85 px-0.5 rounded leading-none">
-                          −{fmtInt(monthChartData.axisMax)}
-                        </span>
-                      </div>
-                    </div>
 
-                    {/* 6 Clickable Month Columns */}
-                    <div className="relative grid grid-cols-6 gap-0.5 sm:gap-1.5">
-                      {monthChartData.bars.map((b) => {
-                        const isSel = b.ym === month;
-                        const posH =
-                          monthChartData.axisMax > 0
-                            ? Math.min(100, (b.pos / monthChartData.axisMax) * 100)
-                            : 0;
-                        const negH =
-                          monthChartData.axisMax > 0
-                            ? Math.min(100, (b.neg / monthChartData.axisMax) * 100)
-                            : 0;
-                        const [by, bm] = b.ym.split('-');
+                      {/* 6 Clickable Month Columns */}
+                      <div className="relative grid grid-cols-6 gap-0.5 sm:gap-1.5">
+                        {monthChartData.bars.map((b, idx) => {
+                          const isSel = b.ym === month;
+                          const posH =
+                            monthChartData.axisMax > 0
+                              ? Math.min(100, (b.pos / monthChartData.axisMax) * 100)
+                              : 0;
+                          const negH =
+                            monthChartData.axisMax > 0
+                              ? Math.min(100, (b.neg / monthChartData.axisMax) * 100)
+                              : 0;
+                          const posBarH = b.pos > 0 ? Math.max(3, posH) : 0;
+                          const negBarH = b.neg > 0 ? Math.max(3, negH) : 0;
+                          const [by, bm] = b.ym.split('-');
+                          const lblAlign =
+                            idx === 0
+                              ? 'left-0.5'
+                              : idx === monthChartData.bars.length - 1
+                              ? 'right-0.5'
+                              : 'left-1/2 -translate-x-1/2';
 
-                        return (
-                          <button
-                            key={b.ym}
-                            type="button"
-                            onClick={() => onMonthChange(b.ym)}
-                            aria-label={`Xem tháng ${bm}/${by}`}
-                            className={`group flex flex-col items-center rounded-xl transition-colors cursor-pointer pb-1 ${
-                              isSel
-                                ? 'bg-amber-100/80 dark:bg-amber-900/40'
-                                : 'hover:bg-slate-50/90 dark:hover:bg-slate-800/40'
-                            }`}
-                          >
-                            <div className="w-full h-[146px] sm:h-[164px] flex flex-col items-center">
-                              <div className="w-full flex-1 flex items-end justify-center px-2 sm:px-3.5">
-                                <div
-                                  className="w-full max-w-[24px] rounded-t-sm bg-[#10B981] transition-all duration-200"
-                                  style={{
-                                    height:
-                                      b.pos > 0
-                                        ? `${Math.max(3, posH)}%`
-                                        : '0%',
-                                  }}
-                                />
+                          return (
+                            <button
+                              key={b.ym}
+                              type="button"
+                              onClick={() => onMonthChange(b.ym)}
+                              aria-label={`Xem tháng ${bm}/${by}`}
+                              className={`group flex flex-col items-center rounded-xl transition-colors cursor-pointer pt-5 pb-1 ${
+                                isSel
+                                  ? 'bg-amber-100/80 dark:bg-amber-900/40'
+                                  : 'hover:bg-slate-50/90 dark:hover:bg-slate-800/40'
+                              }`}
+                            >
+                              <div className="w-full h-[146px] sm:h-[164px] mb-5 flex flex-col items-center">
+                                <div className="relative w-full flex-1 flex items-end justify-center px-2 sm:px-3.5">
+                                  {isSel && (
+                                    <span
+                                      style={{ bottom: `${posBarH}%` }}
+                                      className={`pointer-events-none absolute z-20 ${lblAlign} mb-1 px-1 py-0.5 rounded bg-amber-50/95 dark:bg-amber-950/90 font-num text-[11px] sm:text-[12px] font-bold leading-none whitespace-nowrap shadow-2xs ${
+                                        b.pos > 0
+                                          ? 'text-[#059669] dark:text-[#34D399]'
+                                          : 'text-slate-400'
+                                      }`}
+                                    >
+                                      {b.pos > 0 ? `+${fmtInt(b.pos)}` : '0'}
+                                    </span>
+                                  )}
+                                  <div
+                                    className="w-full max-w-[24px] rounded-t-sm bg-[#10B981] transition-all duration-200"
+                                    style={{ height: `${posBarH}%` }}
+                                  />
+                                </div>
+                                <div className="relative w-full flex-1 flex items-start justify-center px-2 sm:px-3.5">
+                                  <div
+                                    className="w-full max-w-[24px] rounded-b-sm bg-[#EF5350] transition-all duration-200"
+                                    style={{ height: `${negBarH}%` }}
+                                  />
+                                  {isSel && (
+                                    <span
+                                      style={{ top: `${negBarH}%` }}
+                                      className={`pointer-events-none absolute z-20 ${lblAlign} mt-1 px-1 py-0.5 rounded bg-amber-50/95 dark:bg-amber-950/90 font-num text-[11px] sm:text-[12px] font-bold leading-none whitespace-nowrap shadow-2xs ${
+                                        b.neg > 0
+                                          ? 'text-[#E53935] dark:text-[#F87171]'
+                                          : 'text-slate-400'
+                                      }`}
+                                    >
+                                      {b.neg > 0 ? `−${fmtInt(b.neg)}` : '0'}
+                                    </span>
+                                  )}
+                                </div>
                               </div>
-                              <div className="w-full flex-1 flex items-start justify-center px-2 sm:px-3.5">
-                                <div
-                                  className="w-full max-w-[24px] rounded-b-sm bg-[#EF5350] transition-all duration-200"
-                                  style={{
-                                    height:
-                                      b.neg > 0
-                                        ? `${Math.max(3, negH)}%`
-                                        : '0%',
-                                  }}
-                                />
-                              </div>
-                            </div>
 
-                            <div className="mt-1 flex flex-col items-center leading-[1.1] font-num">
-                              <span
-                                className={`text-[13px] sm:text-[14px] ${
-                                  isSel
-                                    ? 'font-bold text-slate-900 dark:text-white'
-                                    : 'font-semibold text-slate-600 dark:text-slate-300'
-                                }`}
-                              >
-                                {bm}
-                              </span>
-                              <span
-                                className={`text-[11.5px] sm:text-[12.5px] ${
-                                  isSel
-                                    ? 'font-semibold text-slate-700 dark:text-slate-200'
-                                    : 'text-slate-400'
-                                }`}
-                              >
-                                {by.slice(2)}
-                              </span>
-                            </div>
-                          </button>
-                        );
-                      })}
+                              <div className="mt-0.5 flex flex-col items-center leading-[1.1] font-num">
+                                <span
+                                  className={`text-[13px] sm:text-[14px] ${
+                                    isSel
+                                      ? 'font-bold text-slate-900 dark:text-white'
+                                      : 'font-semibold text-slate-600 dark:text-slate-300'
+                                  }`}
+                                >
+                                  {bm}
+                                </span>
+                                <span
+                                  className={`text-[11.5px] sm:text-[12.5px] ${
+                                    isSel
+                                      ? 'font-semibold text-slate-700 dark:text-slate-200'
+                                      : 'text-slate-400'
+                                  }`}
+                                >
+                                  {by.slice(2)}
+                                </span>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
                   </div>
 
@@ -1237,139 +1227,147 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                       </button>
                     )}
 
-                    {/* Plot Frame with inside Y-axis & top-right selected group summary */}
-                    <div className="flex-1 min-w-0 relative">
-                      {selectedGroupBar && (
-                        <div className="pointer-events-none absolute right-0.5 top-0.5 z-20 max-w-[74%] px-1.5 py-0.5 rounded bg-white/85 dark:bg-[#182026]/85 font-num text-[11px] sm:text-[12.5px] font-semibold flex flex-wrap items-center justify-end gap-x-1.5 gap-y-0 leading-tight shadow-2xs">
-                          <span className="text-slate-500 dark:text-slate-400">
-                            {selectedGroupBar.group.ten}:
-                          </span>
-                          <span className="text-[#2563EB] dark:text-[#60A5FA]">
-                            +{fmtInt(selectedGroupBar.pos)}
-                          </span>
-                          <span className="text-[#F97316]">
-                            −{fmtInt(selectedGroupBar.neg)}
-                          </span>
-                        </div>
-                      )}
-
-                      {/* Horizontal Grid Lines + Inside Y-Axis Labels (exact 0/25/50/75/100% alignment) */}
-                      <div className="absolute inset-x-0 top-0 h-[146px] sm:h-[164px] pointer-events-none z-10">
-                        <div className="absolute inset-x-0 top-0 border-t border-slate-100 dark:border-slate-800/80">
-                          <span className="absolute left-0 top-0.5 font-num text-[11px] sm:text-[12px] text-slate-400 bg-white/85 dark:bg-[#182026]/85 px-0.5 rounded leading-none">
-                            +{fmtInt(groupChartAll.axisMax)}
-                          </span>
-                        </div>
-                        <div className="absolute inset-x-0 top-1/4 border-t border-dashed border-slate-100 dark:border-slate-800/80">
-                          <span className="absolute left-0 -translate-y-1/2 font-num text-[11px] sm:text-[12px] text-slate-400 bg-white/85 dark:bg-[#182026]/85 px-0.5 rounded leading-none">
-                            +{fmtInt(groupHalfTick)}
-                          </span>
-                        </div>
-                        <div className="absolute inset-x-0 top-1/2 border-t border-slate-300 dark:border-slate-600">
-                          <span className="absolute left-0 -translate-y-1/2 font-num text-[11px] sm:text-[12px] font-semibold text-slate-500 bg-white/85 dark:bg-[#182026]/85 px-0.5 rounded leading-none">
-                            0
-                          </span>
-                        </div>
-                        <div className="absolute inset-x-0 top-3/4 border-t border-dashed border-slate-100 dark:border-slate-800/80">
-                          <span className="absolute left-0 -translate-y-1/2 font-num text-[11px] sm:text-[12px] text-slate-400 bg-white/85 dark:bg-[#182026]/85 px-0.5 rounded leading-none">
-                            −{fmtInt(groupHalfTick)}
-                          </span>
-                        </div>
-                        <div className="absolute inset-x-0 bottom-0 border-t border-slate-100 dark:border-slate-800/80">
-                          <span className="absolute left-0 bottom-0.5 font-num text-[11px] sm:text-[12px] text-slate-400 bg-white/85 dark:bg-[#182026]/85 px-0.5 rounded leading-none">
-                            −{fmtInt(groupChartAll.axisMax)}
-                          </span>
-                        </div>
+                    {/* Y-Axis + 7 Clickable Account Group Columns */}
+                    <div className="flex-1 min-w-0 flex items-start">
+                      <div className="relative w-[54px] sm:w-16 shrink-0 mr-1.5 mt-5 h-[146px] sm:h-[164px] font-num text-[11px] sm:text-[12px] text-slate-400 leading-none pointer-events-none select-none">
+                        <span className="absolute right-0 top-0 whitespace-nowrap">
+                          +{fmtInt(groupChartAll.axisMax)}
+                        </span>
+                        <span className="absolute right-0 top-1/4 -translate-y-1/2 whitespace-nowrap">
+                          +{fmtInt(groupHalfTick)}
+                        </span>
+                        <span className="absolute right-0 top-1/2 -translate-y-1/2 font-semibold text-slate-500 whitespace-nowrap">
+                          0
+                        </span>
+                        <span className="absolute right-0 top-3/4 -translate-y-1/2 whitespace-nowrap">
+                          −{fmtInt(groupHalfTick)}
+                        </span>
+                        <span className="absolute right-0 bottom-0 whitespace-nowrap">
+                          −{fmtInt(groupChartAll.axisMax)}
+                        </span>
                       </div>
 
-                      {/* 7 Clickable Account Group Columns */}
-                      <div
-                        className="relative grid gap-0.5 sm:gap-1"
-                        style={{
-                          gridTemplateColumns: `repeat(${Math.max(
-                            visibleGroupBars.length,
-                            1
-                          )}, minmax(0, 1fr))`,
-                        }}
-                      >
-                        {visibleGroupBars.map((b) => {
-                          const isSel = b.group.id === selectedGroupId;
-                          const posH =
-                            groupChartAll.axisMax > 0
-                              ? Math.min(
-                                  100,
-                                  (b.pos / groupChartAll.axisMax) * 100
-                                )
-                              : 0;
-                          const negH =
-                            groupChartAll.axisMax > 0
-                              ? Math.min(
-                                  100,
-                                  (b.neg / groupChartAll.axisMax) * 100
-                                )
-                              : 0;
-                          const [line1, line2] = b.lines;
+                      <div className="flex-1 min-w-0 relative">
+                        {/* Horizontal Grid Lines (exact 0/25/50/75/100% alignment) */}
+                        <div className="absolute inset-x-0 top-5 h-[146px] sm:h-[164px] pointer-events-none">
+                          <div className="absolute inset-x-0 top-0 border-t border-slate-100 dark:border-slate-800/80" />
+                          <div className="absolute inset-x-0 top-1/4 border-t border-dashed border-slate-100 dark:border-slate-800/80" />
+                          <div className="absolute inset-x-0 top-1/2 border-t border-slate-300 dark:border-slate-600" />
+                          <div className="absolute inset-x-0 top-3/4 border-t border-dashed border-slate-100 dark:border-slate-800/80" />
+                          <div className="absolute inset-x-0 bottom-0 border-t border-slate-100 dark:border-slate-800/80" />
+                        </div>
 
-                          return (
-                            <button
-                              key={b.group.id}
-                              type="button"
-                              onClick={() => handleSelectGroup(b.group.id)}
-                              aria-label={`Xem nhóm ${b.group.ten}`}
-                              className={`group flex flex-col items-center rounded-xl transition-colors cursor-pointer pb-1 ${
-                                isSel
-                                  ? 'bg-amber-100/80 dark:bg-amber-900/40'
-                                  : 'hover:bg-slate-50/90 dark:hover:bg-slate-800/40'
-                              }`}
-                            >
-                              <div className="w-full h-[146px] sm:h-[164px] flex flex-col items-center">
-                                <div className="w-full flex-1 flex items-end justify-center px-1.5 sm:px-3">
-                                  <div
-                                    className="w-full max-w-[24px] rounded-t-sm bg-[#2563EB] transition-all duration-200"
-                                    style={{
-                                      height:
-                                        b.pos > 0
-                                          ? `${Math.max(3, posH)}%`
-                                          : '0%',
-                                    }}
-                                  />
-                                </div>
-                                <div className="w-full flex-1 flex items-start justify-center px-1.5 sm:px-3">
-                                  <div
-                                    className="w-full max-w-[24px] rounded-b-sm bg-[#F97316] transition-all duration-200"
-                                    style={{
-                                      height:
-                                        b.neg > 0
-                                          ? `${Math.max(3, negH)}%`
-                                          : '0%',
-                                    }}
-                                  />
-                                </div>
-                              </div>
+                        {/* 7 Clickable Account Group Columns */}
+                        <div
+                          className="relative grid gap-0.5 sm:gap-1"
+                          style={{
+                            gridTemplateColumns: `repeat(${Math.max(
+                              visibleGroupBars.length,
+                              1
+                            )}, minmax(0, 1fr))`,
+                          }}
+                        >
+                          {visibleGroupBars.map((b, idx) => {
+                            const isSel = b.group.id === selectedGroupId;
+                            const posH =
+                              groupChartAll.axisMax > 0
+                                ? Math.min(
+                                    100,
+                                    (b.pos / groupChartAll.axisMax) * 100
+                                  )
+                                : 0;
+                            const negH =
+                              groupChartAll.axisMax > 0
+                                ? Math.min(
+                                    100,
+                                    (b.neg / groupChartAll.axisMax) * 100
+                                  )
+                                : 0;
+                            const posBarH = b.pos > 0 ? Math.max(3, posH) : 0;
+                            const negBarH = b.neg > 0 ? Math.max(3, negH) : 0;
+                            const [line1, line2] = b.lines;
+                            const lblAlign =
+                              idx === 0
+                                ? 'left-0.5'
+                                : idx === visibleGroupBars.length - 1
+                                ? 'right-0.5'
+                                : 'left-1/2 -translate-x-1/2';
 
-                              <div className="mt-1 flex flex-col items-center leading-[1.1] w-full px-0.5">
-                                <span
-                                  className={`text-[11px] sm:text-[12px] truncate max-w-full ${
-                                    isSel
-                                      ? 'font-bold text-slate-900 dark:text-white'
-                                      : 'font-semibold text-slate-600 dark:text-slate-300'
-                                  }`}
-                                >
-                                  {line1}
-                                </span>
-                                <span
-                                  className={`text-[10.5px] sm:text-[11.5px] truncate max-w-full min-h-[12px] ${
-                                    isSel
-                                      ? 'font-semibold text-slate-700 dark:text-slate-200'
-                                      : 'text-slate-400'
-                                  }`}
-                                >
-                                  {line2}
-                                </span>
-                              </div>
-                            </button>
-                          );
-                        })}
+                            return (
+                              <button
+                                key={b.group.id}
+                                type="button"
+                                onClick={() => handleSelectGroup(b.group.id)}
+                                aria-label={`Xem nhóm ${b.group.ten}`}
+                                className={`group flex flex-col items-center rounded-xl transition-colors cursor-pointer pt-5 pb-1 ${
+                                  isSel
+                                    ? 'bg-amber-100/80 dark:bg-amber-900/40'
+                                    : 'hover:bg-slate-50/90 dark:hover:bg-slate-800/40'
+                                }`}
+                              >
+                                <div className="w-full h-[146px] sm:h-[164px] mb-5 flex flex-col items-center">
+                                  <div className="relative w-full flex-1 flex items-end justify-center px-1 sm:px-3">
+                                    {isSel && (
+                                      <span
+                                        style={{ bottom: `${posBarH}%` }}
+                                        className={`pointer-events-none absolute z-20 ${lblAlign} mb-1 px-1 py-0.5 rounded bg-amber-50/95 dark:bg-amber-950/90 font-num text-[11px] sm:text-[12px] font-bold leading-none whitespace-nowrap shadow-2xs ${
+                                          b.pos > 0
+                                            ? 'text-[#2563EB] dark:text-[#60A5FA]'
+                                            : 'text-slate-400'
+                                        }`}
+                                      >
+                                        {b.pos > 0 ? `+${fmtInt(b.pos)}` : '0'}
+                                      </span>
+                                    )}
+                                    <div
+                                      className="w-full max-w-[22px] rounded-t-sm bg-[#2563EB] transition-all duration-200"
+                                      style={{ height: `${posBarH}%` }}
+                                    />
+                                  </div>
+                                  <div className="relative w-full flex-1 flex items-start justify-center px-1 sm:px-3">
+                                    <div
+                                      className="w-full max-w-[22px] rounded-b-sm bg-[#F97316] transition-all duration-200"
+                                      style={{ height: `${negBarH}%` }}
+                                    />
+                                    {isSel && (
+                                      <span
+                                        style={{ top: `${negBarH}%` }}
+                                        className={`pointer-events-none absolute z-20 ${lblAlign} mt-1 px-1 py-0.5 rounded bg-amber-50/95 dark:bg-amber-950/90 font-num text-[11px] sm:text-[12px] font-bold leading-none whitespace-nowrap shadow-2xs ${
+                                          b.neg > 0
+                                            ? 'text-[#EA580C] dark:text-[#FB923C]'
+                                            : 'text-slate-400'
+                                        }`}
+                                      >
+                                        {b.neg > 0 ? `−${fmtInt(b.neg)}` : '0'}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+
+                                <div className="mt-0.5 flex flex-col items-center leading-[1.1] w-full px-0.5">
+                                  <span
+                                    className={`text-[11px] sm:text-[12px] truncate max-w-full ${
+                                      isSel
+                                        ? 'font-bold text-slate-900 dark:text-white'
+                                        : 'font-semibold text-slate-600 dark:text-slate-300'
+                                    }`}
+                                  >
+                                    {line1}
+                                  </span>
+                                  <span
+                                    className={`text-[10.5px] sm:text-[11.5px] truncate max-w-full min-h-[12px] ${
+                                      isSel
+                                        ? 'font-semibold text-slate-700 dark:text-slate-200'
+                                        : 'text-slate-400'
+                                    }`}
+                                  >
+                                    {line2}
+                                  </span>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
                     </div>
 

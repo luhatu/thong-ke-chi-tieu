@@ -218,34 +218,41 @@ function computeAssetSnapshotForMonth(
   };
 }
 
-interface FlowDonutCardProps {
-  title: string;
-  total: number;
-  totalColorClass: string;
-  groups: FlowGroup[];
-  emptyText: string;
+interface DonutSliceInput {
+  id: string;
+  color: string;
+  sum: number;
+  pct: number;
 }
 
-const FlowDonutCard: React.FC<FlowDonutCardProps> = ({
+interface UnifiedDonutSvgProps {
+  title: string;
+  centerText: string;
+  centerColorClass: string;
+  slices: DonutSliceInput[];
+  sliceTotal: number;
+}
+
+const UnifiedDonutSvg: React.FC<UnifiedDonutSvgProps> = ({
   title,
-  total,
-  totalColorClass,
-  groups,
-  emptyText,
+  centerText,
+  centerColorClass,
+  slices,
+  sliceTotal,
 }) => {
-  const cx = 110;
-  const cy = 89;
-  const radius = 39;
-  const strokeWidth = 11.5;
+  const cx = 140;
+  const cy = 102;
+  const radius = 52;
+  const strokeWidth = 15;
   const circumference = 2 * Math.PI * radius;
-  const labelRadius = 51;
+  const labelRadius = 70;
 
   let offsetAcc = 0;
   let angleAcc = -Math.PI / 2;
   const placedLabels: { x: number; y: number }[] = [];
 
-  const segments = groups.map((g) => {
-    const frac = total > 0 ? g.sum / total : 0;
+  const segments = slices.map((g) => {
+    const frac = sliceTotal > 0 ? g.sum / sliceTotal : 0;
     const len = frac * circumference;
     const midAngle = angleAcc + frac * Math.PI;
     const seg = {
@@ -267,138 +274,184 @@ const FlowDonutCard: React.FC<FlowDonutCardProps> = ({
       const textAnchor: 'start' | 'end' | 'middle' =
         cos > 0.28 ? 'start' : cos < -0.28 ? 'end' : 'middle';
       let x = cx + cos * labelRadius;
-      if (textAnchor === 'start') x = Math.min(x, 166);
-      else if (textAnchor === 'end') x = Math.max(x, 54);
-      else x = Math.max(36, Math.min(184, x));
-      const y = Math.max(20, Math.min(148, cy + sin * labelRadius));
+      if (textAnchor === 'start') x = Math.min(x, 214);
+      else if (textAnchor === 'end') x = Math.max(x, 66);
+      else x = Math.max(46, Math.min(234, x));
+      const y = Math.max(22, Math.min(176, cy + sin * labelRadius));
       return { ...seg, x, y, textAnchor };
     })
     .filter((lbl) => {
       const collides = placedLabels.some(
         (p) =>
-          Math.hypot(lbl.x - p.x, lbl.y - p.y) < 38 ||
-          (Math.abs(lbl.y - p.y) < 28 && Math.abs(lbl.x - p.x) < 50)
+          Math.hypot(lbl.x - p.x, lbl.y - p.y) < 42 ||
+          (Math.abs(lbl.y - p.y) < 32 && Math.abs(lbl.x - p.x) < 58)
       );
       if (collides) return false;
       placedLabels.push({ x: lbl.x, y: lbl.y });
       return true;
     });
 
-  const totalStr = fmtInt(total);
   const centerAmtFontSize =
-    totalStr.length >= 10
-      ? 11.5
-      : totalStr.length >= 8
+    centerText.length >= 11
       ? 13
-      : totalStr.length >= 6
+      : centerText.length >= 9
       ? 15
-      : 17;
+      : centerText.length >= 7
+      ? 17.5
+      : 20;
 
   return (
-    <div className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 p-1.5 sm:p-3.5 flex flex-col overflow-hidden">
-      {/* Donut with SVG-scaled center text & larger 2-line slice value+% labels */}
-      <div className="relative w-full max-w-[244px] mx-auto aspect-[220/178] flex items-center justify-center">
-        <svg viewBox="0 0 220 178" className="w-full h-full">
-          <g transform={`rotate(-90 ${cx} ${cy})`}>
+    <div className="relative w-full max-w-[300px] sm:max-w-[320px] mx-auto aspect-[280/204] flex items-center justify-center">
+      <svg viewBox="0 0 280 204" className="w-full h-full">
+        <g transform={`rotate(-90 ${cx} ${cy})`}>
+          <circle
+            cx={cx}
+            cy={cy}
+            r={radius}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={strokeWidth}
+            className="text-slate-100 dark:text-slate-800"
+          />
+          {segments.map((seg) => (
             <circle
+              key={seg.id}
               cx={cx}
               cy={cy}
               r={radius}
               fill="none"
-              stroke="currentColor"
+              stroke={seg.color}
               strokeWidth={strokeWidth}
-              className="text-slate-100 dark:text-slate-800"
+              strokeDasharray={seg.dashArray}
+              strokeDashoffset={seg.dashOffset}
             />
-            {segments.map((seg) => (
-              <circle
-                key={seg.id}
-                cx={cx}
-                cy={cy}
-                r={radius}
-                fill="none"
-                stroke={seg.color}
-                strokeWidth={strokeWidth}
-                strokeDasharray={seg.dashArray}
-                strokeDashoffset={seg.dashOffset}
-              />
-            ))}
-          </g>
+          ))}
+        </g>
 
-          {/* Center label & total constrained safely inside inner ring */}
-          <text
-            x={cx}
-            y={cy - 9}
-            textAnchor="middle"
-            dominantBaseline="central"
-            fill="currentColor"
-            fontSize="12.5"
-            className="text-slate-500 dark:text-slate-400 font-medium"
-          >
-            {title}
-          </text>
-          <text
-            x={cx}
-            y={cy + 10}
-            textAnchor="middle"
-            dominantBaseline="central"
-            fill="currentColor"
-            fontSize={centerAmtFontSize}
-            className={`font-num font-bold tracking-tight ${totalColorClass}`}
-          >
-            {totalStr}
-          </text>
+        {/* Center label & total constrained safely inside inner ring */}
+        <text
+          x={cx}
+          y={cy - 11}
+          textAnchor="middle"
+          dominantBaseline="central"
+          fill="currentColor"
+          fontSize="13.5"
+          className="text-slate-500 dark:text-slate-400 font-medium"
+        >
+          {title}
+        </text>
+        <text
+          x={cx}
+          y={cy + 11}
+          textAnchor="middle"
+          dominantBaseline="central"
+          fill="currentColor"
+          fontSize={centerAmtFontSize}
+          className={`font-num font-bold tracking-tight ${centerColorClass}`}
+        >
+          {centerText}
+        </text>
 
-          {/* Outer slice labels: amount on line 1, % on line 2 */}
-          {sliceLabels.map((lbl) => {
-            const sumStr = fmtInt(lbl.sum);
-            const sumFont = sumStr.length >= 7 ? 12 : sumStr.length >= 6 ? 13 : 14.5;
-            return (
-              <text
-                key={lbl.id}
-                x={lbl.x}
-                y={lbl.y - 7}
-                textAnchor={lbl.textAnchor}
-                dominantBaseline="central"
-                fill={lbl.color}
-                stroke="currentColor"
-                strokeWidth="3.5"
-                paintOrder="stroke"
-                className="text-white dark:text-[#182026] font-num"
-              >
-                <tspan x={lbl.x} fontSize={sumFont} fontWeight="700">
-                  {sumStr}
-                </tspan>
-                <tspan x={lbl.x} dy="14.5" fontSize="12.5" fontWeight="600">
-                  {lbl.pct.toFixed(1)}%
-                </tspan>
-              </text>
-            );
-          })}
-        </svg>
-      </div>
-
-      {/* Color legend only (no numbers) */}
-      <div className="mt-1 pt-2 border-t border-slate-100 dark:border-slate-800 px-0.5 space-y-1.5 flex-1">
-        {!groups.length ? (
-          <p className="text-[13px] text-slate-400 text-center py-2">
-            {emptyText}
-          </p>
-        ) : (
-          groups.map((g) => (
-            <div
-              key={g.id}
-              className="flex items-center gap-2 text-[13px] sm:text-[14px] leading-tight"
+        {/* Outer slice labels: amount on line 1, % on line 2 */}
+        {sliceLabels.map((lbl) => {
+          const sumStr = fmtInt(lbl.sum);
+          const sumFont =
+            sumStr.length >= 7 ? 13.5 : sumStr.length >= 6 ? 14.5 : 16;
+          return (
+            <text
+              key={lbl.id}
+              x={lbl.x}
+              y={lbl.y - 8}
+              textAnchor={lbl.textAnchor}
+              dominantBaseline="central"
+              fill={lbl.color}
+              stroke="currentColor"
+              strokeWidth="4"
+              paintOrder="stroke"
+              className="text-white dark:text-[#182026] font-num"
             >
-              <span
-                className="w-2.5 h-2.5 rounded-full shrink-0"
-                style={{ backgroundColor: g.color }}
-              />
-              <span className="text-slate-700 dark:text-slate-200 font-medium truncate">
-                {g.name}
-              </span>
+              <tspan x={lbl.x} fontSize={sumFont} fontWeight="700">
+                {sumStr}
+              </tspan>
+              <tspan x={lbl.x} dy="15.5" fontSize="13" fontWeight="600">
+                {lbl.pct.toFixed(1)}%
+              </tspan>
+            </text>
+          );
+        })}
+      </svg>
+    </div>
+  );
+};
+
+interface FlowDonutCardProps {
+  title: string;
+  total: number;
+  totalColorClass: string;
+  groups: FlowGroup[];
+  emptyText: string;
+}
+
+const FlowDonutCard: React.FC<FlowDonutCardProps> = ({
+  title,
+  total,
+  totalColorClass,
+  groups,
+  emptyText,
+}) => {
+  return (
+    <div className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 p-3 sm:p-4 overflow-hidden">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-4 items-center">
+        <div className="lg:col-span-5 flex flex-col items-center">
+          <UnifiedDonutSvg
+            title={title}
+            centerText={fmtInt(total)}
+            centerColorClass={totalColorClass}
+            slices={groups}
+            sliceTotal={total}
+          />
+        </div>
+
+        <div className="lg:col-span-7 pt-2.5 lg:pt-0 lg:pl-4 border-t lg:border-t-0 lg:border-l border-slate-100 dark:border-slate-800">
+          {!groups.length ? (
+            <p className="text-[14px] text-slate-400 text-center py-3">
+              {emptyText}
+            </p>
+          ) : (
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+              {groups.map((g) => (
+                <div key={g.id} className="py-2 first:pt-0 last:pb-0">
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: g.color }}
+                      />
+                      <span className="text-[14.5px] font-semibold text-slate-900 dark:text-white truncate leading-tight">
+                        {g.name}
+                      </span>
+                      <span className="font-num text-[13px] text-slate-400 shrink-0 leading-tight">
+                        {g.pct.toFixed(1)}%
+                      </span>
+                    </div>
+                    <span className="font-num text-[14.5px] font-bold text-slate-900 dark:text-white shrink-0 leading-tight">
+                      {fmtInt(g.sum)}
+                    </span>
+                  </div>
+                  <div className="h-1 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                    <div
+                      className="h-full rounded-full"
+                      style={{
+                        width: `${g.sum > 0 ? Math.max(3, g.pct) : 0}%`,
+                        backgroundColor: g.color,
+                      }}
+                    />
+                  </div>
+                </div>
+              ))}
             </div>
-          ))
-        )}
+          )}
+        </div>
       </div>
     </div>
   );
@@ -627,23 +680,15 @@ export const StatsTab: React.FC<StatsTabProps> = ({
       });
   }, [assetSnapshot]);
 
-  const assetRadius = 64;
-  const assetCircumference = 2 * Math.PI * assetRadius;
-  let assetOffsetAcc = 0;
   const assetPosTotal = assetGroupsWithMeta.reduce((s, g) => s + g.posVal, 0);
-  const assetSegments = assetGroupsWithMeta
+  const assetDonutSlices: DonutSliceInput[] = assetGroupsWithMeta
     .filter((g) => g.posVal > 0)
-    .map((g) => {
-      const len =
-        assetPosTotal > 0 ? (g.posVal / assetPosTotal) * assetCircumference : 0;
-      const seg = {
-        ...g,
-        dashArray: `${len} ${assetCircumference}`,
-        dashOffset: -assetOffsetAcc,
-      };
-      assetOffsetAcc += len;
-      return seg;
-    });
+    .map((g) => ({
+      id: g.main.id,
+      color: g.color,
+      sum: g.posVal,
+      pct: g.pctOfAssets,
+    }));
 
   const [yNum, mNum] = month.split('-').map(Number);
 
@@ -651,15 +696,6 @@ export const StatsTab: React.FC<StatsTabProps> = ({
     const rounded = Math.round(v) || 0;
     return (rounded < 0 ? '−' : '') + fmtInt(Math.abs(rounded));
   };
-
-  const donutAmtClass = (str: string) =>
-    str.length >= 11
-      ? 'text-[12.5px] sm:text-[13.5px]'
-      : str.length >= 9
-      ? 'text-[14px] sm:text-[15.5px]'
-      : str.length >= 7
-      ? 'text-[15.5px] sm:text-[17px]'
-      : 'text-[17px] sm:text-[18px]';
 
   const canShiftPast = windowEnd > minWindowEnd;
   const canShiftFuture = windowEnd < maxWindowEnd;
@@ -753,8 +789,8 @@ export const StatsTab: React.FC<StatsTabProps> = ({
         <div className="max-w-5xl mx-auto space-y-2.5 sm:space-y-3.5">
           {/* 6-Month Diverging Column Chart Card */}
           <div className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 p-2.5 sm:p-3.5">
-            {/* Chart Title & Selected Month Summary */}
-            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 mb-2 px-0.5">
+            {/* Chart Title */}
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 mb-1 px-0.5">
               <div className="flex items-center gap-2">
                 <h2 className="text-[15px] sm:text-[16px] font-bold text-slate-900 dark:text-white">
                   {mode === 'thuchi' ? 'Thu chi' : 'Tài sản'}
@@ -765,39 +801,16 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                     onClick={() => setWindowEnd(month)}
                     className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[12px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
                   >
-                    Đang xem T{mNum}/{yNum}
+                    Về T{mNum}/{yNum}
                   </button>
                 )}
               </div>
 
-              <div className="flex items-center gap-2.5 text-[12.5px] sm:text-[13.5px]">
-                {loadingAnyMonthAssets && (
-                  <span className="text-slate-400">Đang tải...</span>
-                )}
-                {mode === 'thuchi' ? (
-                  <div className="font-num font-semibold flex items-center gap-2">
-                    <span className="text-slate-400">T{mNum}/{yNum}:</span>
-                    <span className="text-[#10B981]">
-                      +{fmtInt(thuData.total)}
-                    </span>
-                    <span className="text-[#EF5350]">
-                      −{fmtInt(chiData.total)}
-                    </span>
-                  </div>
-                ) : (
-                  assetSnapshot && (
-                    <div className="font-num font-semibold flex items-center gap-2">
-                      <span className="text-slate-400">T{mNum}/{yNum}:</span>
-                      <span className="text-[#10B981]">
-                        +{fmtInt(assetSnapshot.positiveTotal)}
-                      </span>
-                      <span className="text-[#E53935]">
-                        {fmtSignedInt(assetSnapshot.debtSignedTotal)}
-                      </span>
-                    </div>
-                  )
-                )}
-              </div>
+              {loadingAnyMonthAssets && (
+                <span className="text-[12.5px] sm:text-[13px] text-slate-400">
+                  Đang tải...
+                </span>
+              )}
             </div>
 
             {/* Interactive Chart Plot Area (swipe / horizontal wheel / < > shift window by 3 months without moving selected month) */}
@@ -860,20 +873,30 @@ export const StatsTab: React.FC<StatsTabProps> = ({
               </button>
 
               {/* Y-Axis + 6 Columns */}
-              <div className="flex-1 min-w-0 flex items-stretch">
-                {/* Y-Axis labels */}
-                <div className="w-12 sm:w-14 shrink-0 pr-1.5 flex flex-col justify-between h-[134px] sm:h-[148px] text-right font-num text-[11.5px] sm:text-[12.5px] text-slate-400 leading-none py-0.5">
-                  <span>+{fmtInt(chartData.axisMax)}</span>
-                  <span>+{fmtInt(halfTick)}</span>
-                  <span className="text-slate-500 font-semibold">0</span>
-                  <span>−{fmtInt(halfTick)}</span>
-                  <span>−{fmtInt(chartData.axisMax)}</span>
+              <div className="flex-1 min-w-0 flex items-start">
+                {/* Y-Axis labels aligned strictly to the plot height */}
+                <div className="relative w-12 sm:w-14 shrink-0 mr-1.5 mt-5 h-[134px] sm:h-[148px] font-num text-[11.5px] sm:text-[12.5px] text-slate-400 leading-none pointer-events-none select-none">
+                  <span className="absolute right-0 top-0 whitespace-nowrap">
+                    +{fmtInt(chartData.axisMax)}
+                  </span>
+                  <span className="absolute right-0 top-1/4 -translate-y-1/2 whitespace-nowrap">
+                    +{fmtInt(halfTick)}
+                  </span>
+                  <span className="absolute right-0 top-1/2 -translate-y-1/2 text-slate-500 font-semibold whitespace-nowrap">
+                    0
+                  </span>
+                  <span className="absolute right-0 top-3/4 -translate-y-1/2 whitespace-nowrap">
+                    −{fmtInt(halfTick)}
+                  </span>
+                  <span className="absolute right-0 bottom-0 whitespace-nowrap">
+                    −{fmtInt(chartData.axisMax)}
+                  </span>
                 </div>
 
                 {/* Plot Columns */}
                 <div className="flex-1 min-w-0 relative">
                   {/* Horizontal Grid Lines across the 134px/148px plot area */}
-                  <div className="absolute inset-x-0 top-0 h-[134px] sm:h-[148px] pointer-events-none">
+                  <div className="absolute inset-x-0 top-5 h-[134px] sm:h-[148px] pointer-events-none">
                     <div className="absolute inset-x-0 top-0 border-t border-slate-100 dark:border-slate-800/80" />
                     <div className="absolute inset-x-0 top-1/4 border-t border-dashed border-slate-100 dark:border-slate-800/80" />
                     <div className="absolute inset-x-0 top-1/2 border-t border-slate-300 dark:border-slate-600" />
@@ -883,7 +906,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
 
                   {/* 6 Clickable Month Columns */}
                   <div className="relative grid grid-cols-6 gap-0.5 sm:gap-1.5">
-                    {chartData.bars.map((b) => {
+                    {chartData.bars.map((b, idx) => {
                       const isSel = b.ym === month;
                       const posH =
                         chartData.axisMax > 0
@@ -893,8 +916,16 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                         chartData.axisMax > 0
                           ? Math.min(100, (b.neg / chartData.axisMax) * 100)
                           : 0;
+                      const posBarH = b.pos > 0 ? Math.max(3, posH) : 0;
+                      const negBarH = b.neg > 0 ? Math.max(3, negH) : 0;
                       const [by, bm] = b.ym.split('-');
                       const label = `${bm}/${by}`;
+                      const lblAlign =
+                        idx === 0
+                          ? 'left-0.5'
+                          : idx === chartData.bars.length - 1
+                          ? 'right-0.5'
+                          : 'left-1/2 -translate-x-1/2';
 
                       return (
                         <button
@@ -902,39 +933,53 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                           type="button"
                           onClick={() => onMonthChange(b.ym)}
                           aria-label={`Xem tháng ${label}`}
-                          className={`group flex flex-col items-center rounded-xl transition-colors cursor-pointer pb-1 ${
+                          className={`group flex flex-col items-center rounded-xl transition-colors cursor-pointer pt-5 pb-1 ${
                             isSel
                               ? 'bg-amber-100/80 dark:bg-amber-900/40'
                               : 'hover:bg-slate-50/90 dark:hover:bg-slate-800/40'
                           }`}
                         >
                           {/* Top positive half + bottom negative half = 134px / 148px */}
-                          <div className="w-full h-[134px] sm:h-[148px] flex flex-col items-center">
-                            <div className="w-full flex-1 flex items-end justify-center px-1.5 sm:px-3">
+                          <div className="w-full h-[134px] sm:h-[148px] mb-5 flex flex-col items-center">
+                            <div className="relative w-full flex-1 flex items-end justify-center px-1.5 sm:px-3">
+                              {isSel && (
+                                <span
+                                  style={{ bottom: `${posBarH}%` }}
+                                  className={`pointer-events-none absolute z-20 ${lblAlign} mb-1 px-1 py-0.5 rounded bg-amber-50/95 dark:bg-amber-950/90 font-num text-[11px] sm:text-[12px] font-bold leading-none whitespace-nowrap shadow-2xs ${
+                                    b.pos > 0
+                                      ? 'text-[#059669] dark:text-[#34D399]'
+                                      : 'text-slate-400'
+                                  }`}
+                                >
+                                  {b.pos > 0 ? `+${fmtInt(b.pos)}` : '0'}
+                                </span>
+                              )}
                               <div
                                 className="w-full max-w-[26px] rounded-t-sm bg-[#10B981] transition-all duration-200"
-                                style={{
-                                  height:
-                                    b.pos > 0
-                                      ? `${Math.max(3, posH)}%`
-                                      : '0%',
-                                }}
+                                style={{ height: `${posBarH}%` }}
                               />
                             </div>
-                            <div className="w-full flex-1 flex items-start justify-center px-1.5 sm:px-3">
+                            <div className="relative w-full flex-1 flex items-start justify-center px-1.5 sm:px-3">
                               <div
                                 className="w-full max-w-[26px] rounded-b-sm bg-[#EF5350] transition-all duration-200"
-                                style={{
-                                  height:
-                                    b.neg > 0
-                                      ? `${Math.max(3, negH)}%`
-                                      : '0%',
-                                }}
+                                style={{ height: `${negBarH}%` }}
                               />
+                              {isSel && (
+                                <span
+                                  style={{ top: `${negBarH}%` }}
+                                  className={`pointer-events-none absolute z-20 ${lblAlign} mt-1 px-1 py-0.5 rounded bg-amber-50/95 dark:bg-amber-950/90 font-num text-[11px] sm:text-[12px] font-bold leading-none whitespace-nowrap shadow-2xs ${
+                                    b.neg > 0
+                                      ? 'text-[#E53935] dark:text-[#F87171]'
+                                      : 'text-slate-400'
+                                  }`}
+                                >
+                                  {b.neg > 0 ? `−${fmtInt(b.neg)}` : '0'}
+                                </span>
+                              )}
                             </div>
                           </div>
 
-                          <div className="mt-1 flex flex-col items-center leading-[1.1] font-num">
+                          <div className="mt-0.5 flex flex-col items-center leading-[1.1] font-num">
                             <span
                               className={`text-[13px] sm:text-[14px] ${
                                 isSel
@@ -1025,8 +1070,8 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                 </span>
               </div>
 
-              {/* Two Donut Cards Side-by-Side: Thu (left) & Chi (right) with Color Legends */}
-              <div className="grid grid-cols-2 gap-2 sm:gap-3.5 items-stretch">
+              {/* Two Stacked Donut Cards: Thu (top) & Chi (bottom) */}
+              <div className="grid grid-cols-1 gap-2.5 sm:gap-3.5">
                 <FlowDonutCard
                   title="Tổng thu"
                   total={thuData.total}
@@ -1053,53 +1098,19 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                 </div>
 
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-3.5 items-start">
-                  {/* Donut Chart Card */}
-                  <div className="lg:col-span-5 bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 p-3.5 sm:p-4 flex flex-col items-center">
-                    <div className="relative w-44 h-44 flex items-center justify-center">
-                      <svg
-                        viewBox="0 0 160 160"
-                        className="w-full h-full -rotate-90"
-                      >
-                        <circle
-                          cx="80"
-                          cy="80"
-                          r={assetRadius}
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="15"
-                          className="text-slate-100 dark:text-slate-800"
-                        />
-                        {assetSegments.map((seg) => (
-                          <circle
-                            key={seg.main.id}
-                            cx="80"
-                            cy="80"
-                            r={assetRadius}
-                            fill="none"
-                            stroke={seg.color}
-                            strokeWidth="15"
-                            strokeDasharray={seg.dashArray}
-                            strokeDashoffset={seg.dashOffset}
-                          />
-                        ))}
-                      </svg>
-                      <div className="absolute inset-[18%] flex flex-col items-center justify-center text-center overflow-hidden">
-                        <span className="text-[12.5px] sm:text-[13px] font-medium text-slate-500 dark:text-slate-400 leading-tight">
-                          Tổng ròng
-                        </span>
-                        <span
-                          className={`font-num font-bold tracking-tight leading-tight max-w-full truncate mt-0.5 ${donutAmtClass(
-                            fmtSignedInt(assetSnapshot.grandTotal)
-                          )} ${
-                            assetSnapshot.grandTotal < 0
-                              ? 'text-[#E53935] dark:text-[#FF6B6B]'
-                              : 'text-teal-700 dark:text-teal-300'
-                          }`}
-                        >
-                          {fmtSignedInt(assetSnapshot.grandTotal)}
-                        </span>
-                      </div>
-                    </div>
+                  {/* Donut Chart Card (matching UnifiedDonutSvg format) */}
+                  <div className="lg:col-span-5 bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 p-3 sm:p-4 flex flex-col items-center overflow-hidden">
+                    <UnifiedDonutSvg
+                      title="Tổng ròng"
+                      centerText={fmtSignedInt(assetSnapshot.grandTotal)}
+                      centerColorClass={
+                        assetSnapshot.grandTotal < 0
+                          ? 'text-[#E53935] dark:text-[#FF6B6B]'
+                          : 'text-teal-700 dark:text-teal-300'
+                      }
+                      slices={assetDonutSlices}
+                      sliceTotal={assetPosTotal}
+                    />
 
                     {/* Assets (+) vs Debt (-) ratio bars */}
                     <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 w-full space-y-2 text-[13.5px]">
