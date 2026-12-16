@@ -434,9 +434,47 @@ function dungSet_() {
   return { tk: Object.keys(tk), dm: Object.keys(dm) };
 }
 
-// Số dư hiện tại (hoặc tại thời điểm p.ngay) của từng (tài khoản × người ghi), dùng cho báo cáo tài sản
+function tinhSoDuNhanh_(acc, cps, txs, md, ngayGioiHan) {
+  var nat;
+  if (ngayGioiHan) {
+    var cpsBefore = cps.filter(function (c) { return c.ngay <= ngayGioiHan; });
+    if (cpsBefore.length) {
+      var cp = cpsBefore[cpsBefore.length - 1];
+      nat = cp.nat;
+      txs.forEach(function (t) {
+        if (!trongKhoang_(t, cp) && t.ngay <= ngayGioiHan) nat += tacDong_(t, acc.id);
+      });
+      return { co: true, nat: lamTronTheoTien_(acc, nat), rate: 1 };
+    }
+    if (md && md.ngay <= ngayGioiHan) {
+      nat = 0;
+      txs.forEach(function (t) { if (t.ngay <= ngayGioiHan) nat += tacDong_(t, acc.id); });
+      return { co: true, nat: lamTronTheoTien_(acc, nat), rate: 1 };
+    }
+    if (cps.length && txs.some(function (t) { return t.ngay <= ngayGioiHan; })) {
+      var firstCp = cps[0];
+      nat = firstCp.nat;
+      txs.forEach(function (t) {
+        if (t.ngay > ngayGioiHan && trongKhoang_(t, firstCp)) nat -= tacDong_(t, acc.id);
+      });
+      return { co: true, nat: lamTronTheoTien_(acc, nat), rate: 1 };
+    }
+    return { co: false, nat: null, rate: null };
+  }
+  var last = cps.length ? cps[cps.length - 1] : null;
+  if (last) {
+    txs = txs.filter(function (t) { return !trongKhoang_(t, last); });
+    nat = last.nat;
+  } else {
+    if (!md) return { co: false, nat: null, rate: null };
+    nat = 0;
+  }
+  txs.forEach(function (t) { nat += tacDong_(t, acc.id); });
+  return { co: true, nat: lamTronTheoTien_(acc, nat), rate: 1 };
+}
+
+// Số dư hiện tại (hoặc tại một / nhiều mốc thời gian p.ngay / p.ngays) của từng (tài khoản × người ghi), dùng cho báo cáo tài sản
 function actBcNet_(me, p) {
-  var ngay = (p && p.ngay && ngayHopLe_(p.ngay)) ? p.ngay : '';
   var users = dong_('NguoiDung').filter(function (u) { return u.trang_thai === 'hoat_dong'; });
   var allAccs = dong_('TaiKhoan').filter(function (a) { return !!a.parent_id; });
   var mains = sapTheoThuTu_(dong_('TaiKhoan').filter(function (a) { return !a.parent_id; }));
@@ -444,23 +482,87 @@ function actBcNet_(me, p) {
   mains.forEach(function (m) {
     orderedAccs = orderedAccs.concat(sapTheoThuTu_(allAccs.filter(function (a) { return a.parent_id === m.id; })));
   });
-  var out = [];
-  orderedAccs.forEach(function (a) {
-    var rowsForAcc = [];
-    var hasAnyBal = false;
-    users.forEach(function (u) {
-      var s = soDuHienTai_(a, u.id, ngay);
-      var kvnd = !s.co ? null : r1_(s.nat);
-      if (s.co && Math.abs(s.nat || 0) > 0.0001) hasAnyBal = true;
-      rowsForAcc.push({ id: a.id, nguoi_id: u.id, phia: a.phia, parent_id: a.parent_id, tien_te: a.tien_te, nat: !s.co ? null : s.nat, kvnd: kvnd });
+
+  // Lập chỉ mục 1 lần cho toàn bộ điểm chốt & giao dịch để tính nhiều mốc tháng tức thì
+  var dsMap = {};
+  dong_('DoiSoat').forEach(function (d) {
+    if (d.trang_thai === 'da_chot') dsMap[d.id] = d;
+  });
+  var cpsByKey = {};
+  dong_('DoiSoat_ChiTiet').forEach(function (c) {
+    var d = dsMap[c.doi_soat_id];
+    if (!d) return;
+    var k = d.nguoi_id + '|' + c.tai_khoan_id;
+    if (!cpsByKey[k]) cpsByKey[k] = [];
+    cpsByKey[k].push({
+      id: d.id,
+      ngay: d.ngay_chot,
+      chot_luc: d.chot_luc,
+      nat: c.so_nguyen_te || 0,
+      rate: c.ty_gia || 1,
+      eod: d.ngay_chot < ngayVN_(d.chot_luc)
     });
-    if (a.trang_thai === 'mo' || (ngay && hasAnyBal)) {
-      out = out.concat(rowsForAcc);
+  });
+  Object.keys(cpsByKey).forEach(function (k) {
+    cpsByKey[k].sort(function (a, b) {
+      return a.ngay < b.ngay ? -1 : a.ngay > b.ngay ? 1 : (a.chot_luc < b.chot_luc ? -1 : a.chot_luc > b.chot_luc ? 1 : 0);
+    });
+  });
+
+  var txsByKey = {};
+  var mdByKey = {};
+  dong_('SoGiaoDich').forEach(function (t) {
+    if (t.trang_thai !== 'ok') return;
+    if (t.tai_khoan_id) {
+      var k1 = t.nguoi_id + '|' + t.tai_khoan_id;
+      if (!txsByKey[k1]) txsByKey[k1] = [];
+      txsByKey[k1].push(t);
+      if (t.loai === 'mo_dau' && !mdByKey[k1]) mdByKey[k1] = t;
+    }
+    if (t.tai_khoan_den_id && t.tai_khoan_den_id !== t.tai_khoan_id) {
+      var k2 = t.nguoi_id + '|' + t.tai_khoan_den_id;
+      if (!txsByKey[k2]) txsByKey[k2] = [];
+      txsByKey[k2].push(t);
     }
   });
-  var res = { tai_khoan: out, ty_gia_usd: 1 };
-  if (ngay) res.ngay = ngay;
-  return res;
+
+  function buildForDate(ngay) {
+    var out = [];
+    orderedAccs.forEach(function (a) {
+      var rowsForAcc = [];
+      var hasAnyBal = false;
+      users.forEach(function (u) {
+        var k = u.id + '|' + a.id;
+        var s = tinhSoDuNhanh_(a, cpsByKey[k] || [], txsByKey[k] || [], mdByKey[k] || null, ngay);
+        var kvnd = !s.co ? null : r1_(s.nat);
+        if (s.co && Math.abs(s.nat || 0) > 0.0001) hasAnyBal = true;
+        rowsForAcc.push({ id: a.id, nguoi_id: u.id, phia: a.phia, parent_id: a.parent_id, tien_te: a.tien_te, nat: !s.co ? null : s.nat, kvnd: kvnd });
+      });
+      if (a.trang_thai === 'mo' || (ngay && hasAnyBal)) {
+        out = out.concat(rowsForAcc);
+      }
+    });
+    var snap = { tai_khoan: out, ty_gia_usd: 1 };
+    if (ngay) snap.ngay = ngay;
+    return snap;
+  }
+
+  if (p && Array.isArray(p.ngays) && p.ngays.length) {
+    var seenDates = {};
+    var snapshots = {};
+    var count = 0;
+    for (var i = 0; i < p.ngays.length && count < 24; i++) {
+      var dStr = String(p.ngays[i] || '');
+      if (!dStr || !ngayHopLe_(dStr) || seenDates[dStr]) continue;
+      seenDates[dStr] = 1;
+      snapshots[dStr] = buildForDate(dStr);
+      count++;
+    }
+    return { snapshots: snapshots, ty_gia_usd: 1 };
+  }
+
+  var ngay = (p && p.ngay && ngayHopLe_(p.ngay)) ? p.ngay : '';
+  return buildForDate(ngay);
 }
 
 // ====== API: GIAO DỊCH ======

@@ -139,6 +139,13 @@ export interface BcNetData {
   ngay?: string;
 }
 
+export interface BcNetBatchResponse {
+  snapshots?: Record<string, BcNetData>;
+  tai_khoan?: BcNetAccountBalance[];
+  ty_gia_usd?: number | null;
+  ngay?: string;
+}
+
 export type AppTab = 'trans' | 'stats' | 'accounts' | 'more';
 
 export interface ToastMessage {

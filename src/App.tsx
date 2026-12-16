@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import {
   AppTab,
+  BcNetBatchResponse,
   BcNetData,
   BootData,
   DraftPreset,
@@ -174,6 +175,8 @@ function AppInner() {
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastTimer = useRef<number | null>(null);
   const flushingRef = useRef(false);
+  const bcInFlightRef = useRef<Set<string>>(new Set());
+  const didInitMonthRef = useRef(false);
   const qRef = useRef(q);
   qRef.current = q;
 
@@ -261,6 +264,7 @@ function AppInner() {
 
   const loadBcNet = useCallback(async () => {
     if (!secretKey || isDemo) return;
+    setBcByMonth({});
     try {
       const data = await callApi<BcNetData>(secretKey, 'bc.net');
       setBcData(data);
@@ -269,23 +273,60 @@ function AppInner() {
     }
   }, [secretKey, isDemo]);
 
-  const loadBcNetForMonth = useCallback(
-    async (ym: string, cutoffDate: string) => {
+  const loadBcNetForMonths = useCallback(
+    async (reqs: { ym: string; cutoffDate: string }[]) => {
+      if (!reqs.length) return;
       if (isDemo) {
-        setBcByMonth((prev) => ({
-          ...prev,
-          [ym]: { ngay: cutoffDate, tai_khoan: [], ty_gia_usd: 1 },
-        }));
+        setBcByMonth((prev) => {
+          const next = { ...prev };
+          let changed = false;
+          reqs.forEach(({ ym, cutoffDate }) => {
+            if (!next[ym] || next[ym].ngay !== cutoffDate) {
+              next[ym] = { ngay: cutoffDate, tai_khoan: [], ty_gia_usd: 1 };
+              changed = true;
+            }
+          });
+          return changed ? next : prev;
+        });
         return;
       }
       if (!secretKey) return;
+
+      const toFetch = reqs.filter((r) => !bcInFlightRef.current.has(r.ym));
+      if (!toFetch.length) return;
+      toFetch.forEach((r) => bcInFlightRef.current.add(r.ym));
+
       try {
-        const data = await callApi<BcNetData>(secretKey, 'bc.net', {
-          ngay: cutoffDate,
+        const res = await callApi<BcNetBatchResponse>(secretKey, 'bc.net', {
+          ngays: toFetch.map((r) => r.cutoffDate),
         });
-        setBcByMonth((prev) => ({ ...prev, [ym]: data }));
+        if (res.snapshots) {
+          setBcByMonth((prev) => {
+            const next = { ...prev };
+            toFetch.forEach(({ ym, cutoffDate }) => {
+              const snap = res.snapshots![cutoffDate];
+              if (snap) next[ym] = snap;
+            });
+            return next;
+          });
+        } else if (res.tai_khoan) {
+          // Old Code.gs without p.ngays support: fallback sequentially for requested months
+          for (const { ym, cutoffDate } of toFetch) {
+            try {
+              const single = await callApi<BcNetData>(secretKey, 'bc.net', {
+                ngay: cutoffDate,
+              });
+              setBcByMonth((prev) => ({ ...prev, [ym]: single }));
+              if (!single.ngay) break;
+            } catch {
+              break;
+            }
+          }
+        }
       } catch {
         // fallback silently
+      } finally {
+        toFetch.forEach((r) => bcInFlightRef.current.delete(r.ym));
       }
     },
     [secretKey, isDemo]
@@ -399,6 +440,30 @@ function AppInner() {
       loadBcNet();
     }
   }, [tab, secretKey, isDemo, loadBcNet]);
+
+  useEffect(() => {
+    if (!D || didInitMonthRef.current) return;
+    didInitMonthRef.current = true;
+    const curYm = D.today.slice(0, 7) || today().slice(0, 7);
+    const hasCurData = D.gd.some(
+      (t) =>
+        t.trang_thai === 'ok' &&
+        (t.loai === 'chi' || t.loai === 'thu') &&
+        t.ngay.startsWith(curYm)
+    );
+    if (hasCurData) {
+      setMonth(curYm);
+      return;
+    }
+    let latestYm = '';
+    for (const t of D.gd) {
+      if (t.trang_thai === 'ok' && (t.loai === 'chi' || t.loai === 'thu')) {
+        const ym = t.ngay.slice(0, 7);
+        if (ym > latestYm) latestYm = ym;
+      }
+    }
+    if (latestYm) setMonth(latestYm);
+  }, [D]);
 
   const enqueue = (action: string, payload: Record<string, any>) => {
     if (isDemo && D) {
@@ -855,10 +920,9 @@ function AppInner() {
               month={month}
               who={who}
               bcByMonth={bcByMonth}
-              modalOpen={txModalOpen}
               onMonthChange={setMonth}
               onWhoChange={setWho}
-              onRequestMonthAssets={loadBcNetForMonth}
+              onRequestMonthsAssets={loadBcNetForMonths}
             />
           )}
 
