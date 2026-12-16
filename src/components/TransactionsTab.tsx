@@ -142,14 +142,13 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
 
   const pickDefaultAccForGroup = (groupId: string): string => {
     const saved = lastAccByGroupRef.current[groupId];
+    if (saved === '') return '';
     const kids = allAccs.filter((a) => a.parent_id === groupId);
     if (saved && kids.some((k) => k.id === saved)) return saved;
-    return kids.find((k) => k.trang_thai === 'mo')?.id || kids[0]?.id || '';
+    return '';
   };
 
-  const [selectedAccId, setSelectedAccId] = useState<string>(() =>
-    pickDefaultAccForGroup(selectedGroupId)
-  );
+  const [selectedAccId, setSelectedAccId] = useState<string>('');
 
   // Search state
   const [search, setSearch] = useState('');
@@ -174,11 +173,24 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
       setSelectedGroupId(nextG);
       setSelectedAccId(pickDefaultAccForGroup(nextG));
     } else if (
-      !allAccs.some((a) => a.id === selectedAccId && a.parent_id === selectedGroupId)
+      selectedAccId &&
+      !allAccs.some(
+        (a) => a.id === selectedAccId && a.parent_id === selectedGroupId
+      )
     ) {
       setSelectedAccId(pickDefaultAccForGroup(selectedGroupId));
     }
   }, [mainGroups, allAccs, selectedGroupId, selectedAccId]);
+
+  const activeGroupChildIds = useMemo(
+    () =>
+      new Set(
+        allAccs
+          .filter((a) => a.parent_id === selectedGroupId)
+          .map((a) => a.id)
+      ),
+    [allAccs, selectedGroupId]
+  );
 
   const activeGroupKids = useMemo(() => {
     const kids = allAccs.filter((a) => a.parent_id === selectedGroupId);
@@ -198,7 +210,9 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
     setSelectedGroupId(gid);
     const nextAcc = pickDefaultAccForGroup(gid);
     setSelectedAccId(nextAcc);
-    if (nextAcc) lastAccByGroupRef.current[gid] = nextAcc;
+    if (gid && lastAccByGroupRef.current[gid] === undefined) {
+      lastAccByGroupRef.current[gid] = nextAcc;
+    }
   };
 
   const handleSelectAcc = (accId: string) => {
@@ -348,14 +362,35 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
   };
 
   const txInOutForFiltered = (t: Transaction): { vao: number; ra: number } => {
-    if (!filteredAcc) return txInOutGlobal(t);
-    if (t.loai === 'mo_dau' || t.loai === 'dinh_gia_lai') {
+    if (filteredAcc) {
+      if (t.loai === 'mo_dau' || t.loai === 'dinh_gia_lai') {
+        return { vao: 0, ra: 0 };
+      }
+      const impact = tacDong(t, filteredAcc.id);
+      if (impact > 0) return { vao: impact, ra: 0 };
+      if (impact < 0) return { vao: 0, ra: Math.abs(impact) };
       return { vao: 0, ra: 0 };
     }
-    const impact = tacDong(t, filteredAcc.id);
-    if (impact > 0) return { vao: impact, ra: 0 };
-    if (impact < 0) return { vao: 0, ra: Math.abs(impact) };
-    return { vao: 0, ra: 0 };
+    if (viewMode === 'account' && !searchOpen) {
+      if (t.loai === 'mo_dau' || t.loai === 'dinh_gia_lai') {
+        return { vao: 0, ra: 0 };
+      }
+      let impact = 0;
+      if (activeGroupChildIds.has(t.tai_khoan_id)) {
+        impact += tacDong(t, t.tai_khoan_id);
+      }
+      if (
+        t.tai_khoan_den_id &&
+        t.tai_khoan_den_id !== t.tai_khoan_id &&
+        activeGroupChildIds.has(t.tai_khoan_den_id)
+      ) {
+        impact += tacDong(t, t.tai_khoan_den_id);
+      }
+      if (impact > 0) return { vao: impact, ra: 0 };
+      if (impact < 0) return { vao: 0, ra: Math.abs(impact) };
+      return { vao: 0, ra: 0 };
+    }
+    return txInOutGlobal(t);
   };
 
   // 6-Month Chart Data (Trong tháng)
@@ -462,12 +497,20 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
       .filter((t) => {
         if (!isValidLedgerTx(t)) return false;
         if (!isAllMonths && !t.ngay.startsWith(month)) return false;
-        if (
-          effectiveAccId &&
-          t.tai_khoan_id !== effectiveAccId &&
-          t.tai_khoan_den_id !== effectiveAccId
-        ) {
-          return false;
+        if (effectiveAccId) {
+          if (
+            t.tai_khoan_id !== effectiveAccId &&
+            t.tai_khoan_den_id !== effectiveAccId
+          ) {
+            return false;
+          }
+        } else if (viewMode === 'account' && !searchOpen) {
+          if (
+            !activeGroupChildIds.has(t.tai_khoan_id) &&
+            !activeGroupChildIds.has(t.tai_khoan_den_id)
+          ) {
+            return false;
+          }
         }
         if (activeDm) {
           const d = dmById(D, t.danh_muc_id);
@@ -496,11 +539,13 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
   }, [
     D,
     allTxs,
+    viewMode,
     searchOpen,
     month,
     isAllMonths,
     who,
     effectiveAccId,
+    activeGroupChildIds,
     fltDm,
     fltLoai,
     search,
@@ -523,7 +568,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
       if (f.ra > 0) g.ra = r1(g.ra + f.ra);
     });
     return [...map.values()];
-  }, [rows, filteredAcc]);
+  }, [rows, filteredAcc, viewMode, searchOpen, activeGroupChildIds]);
 
   const visibleGroups = useMemo(() => {
     if (rows.length <= visibleLimit) return groupedByDay;
@@ -640,6 +685,20 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
       } else if (effectiveAccId && t.tai_khoan_den_id === effectiveAccId) {
         amountStr = '+' + inAmtStr;
         amountClass = 'text-[#2563EB] dark:text-[#60A5FA]';
+      } else if (!effectiveAccId && viewMode === 'account' && !searchOpen) {
+        const outInGroup = activeGroupChildIds.has(t.tai_khoan_id);
+        const inInGroup =
+          !!t.tai_khoan_den_id && activeGroupChildIds.has(t.tai_khoan_den_id);
+        if (outInGroup && !inInGroup) {
+          amountStr = '−' + outAmtStr;
+          amountClass = 'text-[#E53935] dark:text-[#FF6B6B]';
+        } else if (!outInGroup && inInGroup) {
+          amountStr = '+' + inAmtStr;
+          amountClass = 'text-[#2563EB] dark:text-[#60A5FA]';
+        } else {
+          transferOutStr = '−' + outAmtStr;
+          transferInStr = '+' + inAmtStr;
+        }
       } else {
         transferOutStr = '−' + outAmtStr;
         transferInStr = '+' + inAmtStr;
@@ -978,30 +1037,30 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                       </span>
                     </div>
 
-                    {/* Horizontal Grid Lines + Inside Y-Axis Labels */}
-                    <div className="absolute inset-x-0 top-0 h-[146px] sm:h-[164px] pointer-events-none flex flex-col justify-between z-10">
-                      <div className="border-t border-slate-100 dark:border-slate-800/80 relative">
-                        <span className="font-num text-[11px] sm:text-[12px] text-slate-400 bg-white/85 dark:bg-[#182026]/85 px-0.5 rounded leading-none">
+                    {/* Horizontal Grid Lines + Inside Y-Axis Labels (exact 0/25/50/75/100% alignment) */}
+                    <div className="absolute inset-x-0 top-0 h-[146px] sm:h-[164px] pointer-events-none z-10">
+                      <div className="absolute inset-x-0 top-0 border-t border-slate-100 dark:border-slate-800/80">
+                        <span className="absolute left-0 top-0.5 font-num text-[11px] sm:text-[12px] text-slate-400 bg-white/85 dark:bg-[#182026]/85 px-0.5 rounded leading-none">
                           +{fmtInt(monthChartData.axisMax)}
                         </span>
                       </div>
-                      <div className="border-t border-dashed border-slate-100 dark:border-slate-800/80 relative">
-                        <span className="font-num text-[11px] sm:text-[12px] text-slate-400 bg-white/85 dark:bg-[#182026]/85 px-0.5 rounded leading-none">
+                      <div className="absolute inset-x-0 top-1/4 border-t border-dashed border-slate-100 dark:border-slate-800/80">
+                        <span className="absolute left-0 -translate-y-1/2 font-num text-[11px] sm:text-[12px] text-slate-400 bg-white/85 dark:bg-[#182026]/85 px-0.5 rounded leading-none">
                           +{fmtInt(monthHalfTick)}
                         </span>
                       </div>
-                      <div className="border-t border-slate-300 dark:border-slate-600 relative">
-                        <span className="font-num text-[11px] sm:text-[12px] font-semibold text-slate-500 bg-white/85 dark:bg-[#182026]/85 px-0.5 rounded leading-none">
+                      <div className="absolute inset-x-0 top-1/2 border-t border-slate-300 dark:border-slate-600">
+                        <span className="absolute left-0 -translate-y-1/2 font-num text-[11px] sm:text-[12px] font-semibold text-slate-500 bg-white/85 dark:bg-[#182026]/85 px-0.5 rounded leading-none">
                           0
                         </span>
                       </div>
-                      <div className="border-t border-dashed border-slate-100 dark:border-slate-800/80 relative">
-                        <span className="font-num text-[11px] sm:text-[12px] text-slate-400 bg-white/85 dark:bg-[#182026]/85 px-0.5 rounded leading-none">
+                      <div className="absolute inset-x-0 top-3/4 border-t border-dashed border-slate-100 dark:border-slate-800/80">
+                        <span className="absolute left-0 -translate-y-1/2 font-num text-[11px] sm:text-[12px] text-slate-400 bg-white/85 dark:bg-[#182026]/85 px-0.5 rounded leading-none">
                           −{fmtInt(monthHalfTick)}
                         </span>
                       </div>
-                      <div className="border-t border-slate-100 dark:border-slate-800/80 relative">
-                        <span className="font-num text-[11px] sm:text-[12px] text-slate-400 bg-white/85 dark:bg-[#182026]/85 px-0.5 rounded leading-none">
+                      <div className="absolute inset-x-0 bottom-0 border-t border-slate-100 dark:border-slate-800/80">
+                        <span className="absolute left-0 bottom-0.5 font-num text-[11px] sm:text-[12px] text-slate-400 bg-white/85 dark:bg-[#182026]/85 px-0.5 rounded leading-none">
                           −{fmtInt(monthChartData.axisMax)}
                         </span>
                       </div>
@@ -1027,10 +1086,10 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                             type="button"
                             onClick={() => onMonthChange(b.ym)}
                             aria-label={`Xem tháng ${bm}/${by}`}
-                            className={`group flex flex-col items-center rounded-xl transition-colors cursor-pointer pb-1 border-2 ${
+                            className={`group flex flex-col items-center rounded-xl transition-colors cursor-pointer pb-1 ${
                               isSel
-                                ? 'bg-amber-100/90 dark:bg-amber-900/45 border-amber-500 dark:border-amber-400 shadow-xs'
-                                : 'border-transparent hover:bg-slate-50/90 dark:hover:bg-slate-800/40'
+                                ? 'bg-amber-100/80 dark:bg-amber-900/40'
+                                : 'hover:bg-slate-50/90 dark:hover:bg-slate-800/40'
                             }`}
                           >
                             <div className="w-full h-[146px] sm:h-[164px] flex flex-col items-center">
@@ -1215,30 +1274,30 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                         </div>
                       )}
 
-                      {/* Horizontal Grid Lines + Inside Y-Axis Labels */}
-                      <div className="absolute inset-x-0 top-0 h-[146px] sm:h-[164px] pointer-events-none flex flex-col justify-between z-10">
-                        <div className="border-t border-slate-100 dark:border-slate-800/80 relative">
-                          <span className="font-num text-[11px] sm:text-[12px] text-slate-400 bg-white/85 dark:bg-[#182026]/85 px-0.5 rounded leading-none">
+                      {/* Horizontal Grid Lines + Inside Y-Axis Labels (exact 0/25/50/75/100% alignment) */}
+                      <div className="absolute inset-x-0 top-0 h-[146px] sm:h-[164px] pointer-events-none z-10">
+                        <div className="absolute inset-x-0 top-0 border-t border-slate-100 dark:border-slate-800/80">
+                          <span className="absolute left-0 top-0.5 font-num text-[11px] sm:text-[12px] text-slate-400 bg-white/85 dark:bg-[#182026]/85 px-0.5 rounded leading-none">
                             +{fmtInt(groupChartAll.axisMax)}
                           </span>
                         </div>
-                        <div className="border-t border-dashed border-slate-100 dark:border-slate-800/80 relative">
-                          <span className="font-num text-[11px] sm:text-[12px] text-slate-400 bg-white/85 dark:bg-[#182026]/85 px-0.5 rounded leading-none">
+                        <div className="absolute inset-x-0 top-1/4 border-t border-dashed border-slate-100 dark:border-slate-800/80">
+                          <span className="absolute left-0 -translate-y-1/2 font-num text-[11px] sm:text-[12px] text-slate-400 bg-white/85 dark:bg-[#182026]/85 px-0.5 rounded leading-none">
                             +{fmtInt(groupHalfTick)}
                           </span>
                         </div>
-                        <div className="border-t border-slate-300 dark:border-slate-600 relative">
-                          <span className="font-num text-[11px] sm:text-[12px] font-semibold text-slate-500 bg-white/85 dark:bg-[#182026]/85 px-0.5 rounded leading-none">
+                        <div className="absolute inset-x-0 top-1/2 border-t border-slate-300 dark:border-slate-600">
+                          <span className="absolute left-0 -translate-y-1/2 font-num text-[11px] sm:text-[12px] font-semibold text-slate-500 bg-white/85 dark:bg-[#182026]/85 px-0.5 rounded leading-none">
                             0
                           </span>
                         </div>
-                        <div className="border-t border-dashed border-slate-100 dark:border-slate-800/80 relative">
-                          <span className="font-num text-[11px] sm:text-[12px] text-slate-400 bg-white/85 dark:bg-[#182026]/85 px-0.5 rounded leading-none">
+                        <div className="absolute inset-x-0 top-3/4 border-t border-dashed border-slate-100 dark:border-slate-800/80">
+                          <span className="absolute left-0 -translate-y-1/2 font-num text-[11px] sm:text-[12px] text-slate-400 bg-white/85 dark:bg-[#182026]/85 px-0.5 rounded leading-none">
                             −{fmtInt(groupHalfTick)}
                           </span>
                         </div>
-                        <div className="border-t border-slate-100 dark:border-slate-800/80 relative">
-                          <span className="font-num text-[11px] sm:text-[12px] text-slate-400 bg-white/85 dark:bg-[#182026]/85 px-0.5 rounded leading-none">
+                        <div className="absolute inset-x-0 bottom-0 border-t border-slate-100 dark:border-slate-800/80">
+                          <span className="absolute left-0 bottom-0.5 font-num text-[11px] sm:text-[12px] text-slate-400 bg-white/85 dark:bg-[#182026]/85 px-0.5 rounded leading-none">
                             −{fmtInt(groupChartAll.axisMax)}
                           </span>
                         </div>
@@ -1278,10 +1337,10 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                               type="button"
                               onClick={() => handleSelectGroup(b.group.id)}
                               aria-label={`Xem nhóm ${b.group.ten}`}
-                              className={`group flex flex-col items-center rounded-xl transition-colors cursor-pointer pb-1 border-2 ${
+                              className={`group flex flex-col items-center rounded-xl transition-colors cursor-pointer pb-1 ${
                                 isSel
-                                  ? 'bg-amber-100/90 dark:bg-amber-900/45 border-amber-500 dark:border-amber-400 shadow-xs'
-                                  : 'border-transparent hover:bg-slate-50/90 dark:hover:bg-slate-800/40'
+                                  ? 'bg-amber-100/80 dark:bg-amber-900/40'
+                                  : 'hover:bg-slate-50/90 dark:hover:bg-slate-800/40'
                               }`}
                             >
                               <div className="w-full h-[146px] sm:h-[164px] flex flex-col items-center">
@@ -1364,9 +1423,20 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                   </div>
                 </div>
 
-                {/* Horizontal Scrollable Sub-Account Tabs */}
+                {/* Horizontal Scrollable Sub-Account Tabs ("Tất cả" first & default) */}
                 {activeGroupKids.length > 0 && (
                   <div className="pt-1 border-t border-slate-100 dark:border-slate-800 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                    <button
+                      type="button"
+                      onClick={() => handleSelectAcc('')}
+                      className={`h-8 px-3 rounded-xl text-[13px] font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer border ${
+                        selectedAccId === ''
+                          ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white shadow-2xs'
+                          : 'bg-slate-50 dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      Tất cả
+                    </button>
                     {activeGroupKids.map((a) => {
                       const active = a.id === selectedAccId;
                       return (
@@ -1420,7 +1490,9 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                 {hasSearchFilter
                   ? 'Không tìm thấy giao dịch phù hợp với từ khóa/bộ lọc.'
                   : viewMode === 'account' && !searchOpen
-                  ? 'Chưa có giao dịch nào cho tài khoản này.'
+                  ? selectedAccId
+                    ? 'Chưa có giao dịch nào cho tài khoản này.'
+                    : 'Chưa có giao dịch nào trong nhóm tài khoản này.'
                   : isAllMonths
                   ? 'Chưa có giao dịch nào.'
                   : 'Chưa có giao dịch nào trong tháng này.'}

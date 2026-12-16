@@ -859,7 +859,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
               {/* Y-Axis + 6 Columns */}
               <div className="flex-1 min-w-0 flex items-stretch">
                 {/* Y-Axis labels */}
-                <div className="w-12 sm:w-14 shrink-0 pr-1.5 flex flex-col justify-between h-[168px] sm:h-[184px] text-right font-num text-[11.5px] sm:text-[12.5px] text-slate-400 leading-none py-0.5">
+                <div className="w-12 sm:w-14 shrink-0 pr-1.5 flex flex-col justify-between h-[134px] sm:h-[148px] text-right font-num text-[11.5px] sm:text-[12.5px] text-slate-400 leading-none py-0.5">
                   <span>+{fmtInt(chartData.axisMax)}</span>
                   <span>+{fmtInt(halfTick)}</span>
                   <span className="text-slate-500 font-semibold">0</span>
@@ -869,13 +869,13 @@ export const StatsTab: React.FC<StatsTabProps> = ({
 
                 {/* Plot Columns */}
                 <div className="flex-1 min-w-0 relative">
-                  {/* Horizontal Grid Lines across the 168px/184px plot area */}
-                  <div className="absolute inset-x-0 top-0 h-[168px] sm:h-[184px] pointer-events-none flex flex-col justify-between">
-                    <div className="border-t border-slate-100 dark:border-slate-800/80" />
-                    <div className="border-t border-dashed border-slate-100 dark:border-slate-800/80" />
-                    <div className="border-t border-slate-300 dark:border-slate-600" />
-                    <div className="border-t border-dashed border-slate-100 dark:border-slate-800/80" />
-                    <div className="border-t border-slate-100 dark:border-slate-800/80" />
+                  {/* Horizontal Grid Lines across the 134px/148px plot area */}
+                  <div className="absolute inset-x-0 top-0 h-[134px] sm:h-[148px] pointer-events-none">
+                    <div className="absolute inset-x-0 top-0 border-t border-slate-100 dark:border-slate-800/80" />
+                    <div className="absolute inset-x-0 top-1/4 border-t border-dashed border-slate-100 dark:border-slate-800/80" />
+                    <div className="absolute inset-x-0 top-1/2 border-t border-slate-300 dark:border-slate-600" />
+                    <div className="absolute inset-x-0 top-3/4 border-t border-dashed border-slate-100 dark:border-slate-800/80" />
+                    <div className="absolute inset-x-0 bottom-0 border-t border-slate-100 dark:border-slate-800/80" />
                   </div>
 
                   {/* 6 Clickable Month Columns */}
@@ -899,14 +899,14 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                           type="button"
                           onClick={() => onMonthChange(b.ym)}
                           aria-label={`Xem tháng ${label}`}
-                          className={`group flex flex-col items-center rounded-xl transition-colors cursor-pointer pb-1 border-2 ${
+                          className={`group flex flex-col items-center rounded-xl transition-colors cursor-pointer pb-1 ${
                             isSel
-                              ? 'bg-amber-100/90 dark:bg-amber-900/45 border-amber-500 dark:border-amber-400 shadow-xs'
-                              : 'border-transparent hover:bg-slate-50/90 dark:hover:bg-slate-800/40'
+                              ? 'bg-amber-100/80 dark:bg-amber-900/40'
+                              : 'hover:bg-slate-50/90 dark:hover:bg-slate-800/40'
                           }`}
                         >
-                          {/* Top positive half + bottom negative half = 168px / 184px */}
-                          <div className="w-full h-[168px] sm:h-[184px] flex flex-col items-center">
+                          {/* Top positive half + bottom negative half = 134px / 148px */}
+                          <div className="w-full h-[134px] sm:h-[148px] flex flex-col items-center">
                             <div className="w-full flex-1 flex items-end justify-center px-1.5 sm:px-3">
                               <div
                                 className="w-full max-w-[26px] rounded-t-sm bg-[#10B981] transition-all duration-200"
