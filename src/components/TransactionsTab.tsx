@@ -730,26 +730,26 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
       {/* Money Manager 3-Column Summary Strip: Vào | Ra | Chênh lệch */}
       <div className="grid grid-cols-3 bg-white dark:bg-[#182026] border-b border-slate-200 dark:border-slate-800 divide-x divide-slate-100 dark:divide-slate-800">
         <div className="py-1.5 px-1.5 sm:px-2.5 text-center min-w-0">
-          <div className="text-[12px] sm:text-[12.5px] text-slate-500 dark:text-slate-400 leading-tight">
+          <div className="text-[13px] text-slate-500 dark:text-slate-400 leading-tight">
             Vào
           </div>
-          <div className="font-num text-[13.5px] sm:text-[15px] font-bold text-[#2563EB] dark:text-[#60A5FA] truncate leading-tight mt-0.5">
+          <div className="font-num text-[14.5px] sm:text-[15.5px] font-bold text-[#2563EB] dark:text-[#60A5FA] truncate leading-tight mt-0.5">
             {fmtInt(summary.vao)}
           </div>
         </div>
         <div className="py-1.5 px-1.5 sm:px-2.5 text-center min-w-0">
-          <div className="text-[12px] sm:text-[12.5px] text-slate-500 dark:text-slate-400 leading-tight">
+          <div className="text-[13px] text-slate-500 dark:text-slate-400 leading-tight">
             Ra
           </div>
-          <div className="font-num text-[13.5px] sm:text-[15px] font-bold text-[#E53935] dark:text-[#FF6B6B] truncate leading-tight mt-0.5">
+          <div className="font-num text-[14.5px] sm:text-[15.5px] font-bold text-[#E53935] dark:text-[#FF6B6B] truncate leading-tight mt-0.5">
             {fmtInt(summary.ra)}
           </div>
         </div>
         <div className="py-1.5 px-1.5 sm:px-2.5 text-center min-w-0">
-          <div className="text-[12px] sm:text-[12.5px] text-slate-500 dark:text-slate-400 leading-tight">
+          <div className="text-[13px] text-slate-500 dark:text-slate-400 leading-tight">
             Chênh lệch
           </div>
-          <div className="font-num text-[13.5px] sm:text-[15px] font-bold text-slate-900 dark:text-white truncate leading-tight mt-0.5">
+          <div className="font-num text-[14.5px] sm:text-[15.5px] font-bold text-slate-900 dark:text-white truncate leading-tight mt-0.5">
             {(netSummaryInt > 0 ? '+' : netSummaryInt < 0 ? '−' : '') +
               fmtInt(Math.abs(netSummaryInt))}
           </div>
@@ -846,7 +846,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                             {d.title}
                           </div>
                           {d.subtitle && (
-                            <div className="text-[12.5px] text-slate-500 dark:text-slate-400 truncate leading-tight mt-0.5">
+                            <div className="text-[13px] text-slate-500 dark:text-slate-400 truncate leading-tight mt-0.5">
                               {d.subtitle}
                             </div>
                           )}
@@ -854,10 +854,10 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                         <div className="text-right shrink-0 leading-tight">
                           {d.transferOutStr ? (
                             <div className="font-num leading-tight">
-                              <div className="text-[14px] font-bold text-[#E53935] dark:text-[#FF6B6B]">
+                              <div className="text-[14.5px] font-bold text-[#E53935] dark:text-[#FF6B6B]">
                                 {d.transferOutStr}
                               </div>
-                              <div className="text-[12.5px] font-semibold text-[#2563EB] dark:text-[#60A5FA]">
+                              <div className="text-[13px] font-semibold text-[#2563EB] dark:text-[#60A5FA]">
                                 {d.transferInStr}
                               </div>
                             </div>
@@ -868,7 +868,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                               </div>
                               {filteredAcc && (
                                 <div
-                                  className={`font-num text-[12px] font-medium ${
+                                  className={`font-num text-[13px] font-medium ${
                                     afterBal === undefined
                                       ? 'text-slate-400'
                                       : afterBal < 0

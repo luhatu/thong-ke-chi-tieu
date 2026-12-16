@@ -1092,26 +1092,26 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
       {/* Money Manager 3-Column Net Worth Summary */}
       <div className="grid grid-cols-3 bg-white dark:bg-[#182026] border-b border-slate-200 dark:border-slate-800 divide-x divide-slate-100 dark:divide-slate-800">
         <div className="py-1.5 px-2.5 text-center">
-          <div className="text-[12.5px] text-slate-500 dark:text-slate-400 leading-tight">
+          <div className="text-[13px] text-slate-500 dark:text-slate-400 leading-tight">
             Tài sản
           </div>
-          <div className="font-num text-[15px] font-bold text-[#2563EB] dark:text-[#60A5FA] truncate leading-tight mt-0.5">
+          <div className="font-num text-[14.5px] sm:text-[15.5px] font-bold text-[#2563EB] dark:text-[#60A5FA] truncate leading-tight mt-0.5">
             {fmtInt(netSummary.assets)}
           </div>
         </div>
         <div className="py-1.5 px-2.5 text-center">
-          <div className="text-[12.5px] text-slate-500 dark:text-slate-400 leading-tight">
+          <div className="text-[13px] text-slate-500 dark:text-slate-400 leading-tight">
             Nợ
           </div>
-          <div className="font-num text-[15px] font-bold text-[#E53935] dark:text-[#FF6B6B] truncate leading-tight mt-0.5">
+          <div className="font-num text-[14.5px] sm:text-[15.5px] font-bold text-[#E53935] dark:text-[#FF6B6B] truncate leading-tight mt-0.5">
             {fmtInt(netSummary.debts)}
           </div>
         </div>
         <div className="py-1.5 px-2.5 text-center">
-          <div className="text-[12.5px] text-slate-500 dark:text-slate-400 leading-tight">
+          <div className="text-[13px] text-slate-500 dark:text-slate-400 leading-tight">
             Tổng ròng
           </div>
-          <div className="font-num text-[15px] font-bold text-slate-900 dark:text-white truncate leading-tight mt-0.5">
+          <div className="font-num text-[14.5px] sm:text-[15.5px] font-bold text-slate-900 dark:text-white truncate leading-tight mt-0.5">
             {fmtInt(netSummary.net)}
           </div>
         </div>
@@ -1708,7 +1708,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                           {main.ten}
                         </span>
                       </div>
-                      <span className="text-[12.5px] text-slate-400">
+                      <span className="text-[13px] text-slate-400">
                         {typeMeta.label}
                       </span>
                     </div>
@@ -1741,7 +1741,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                               <div className="text-[14.5px] font-semibold text-slate-900 dark:text-white truncate leading-tight">
                                 {a.ten}
                               </div>
-                              <div className={`text-[12.5px] font-medium leading-tight mt-0.5 ${badge.cls}`}>
+                              <div className={`text-[13px] font-medium leading-tight mt-0.5 ${badge.cls}`}>
                                 {badge.text}
                               </div>
                             </div>
@@ -1752,7 +1752,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                                   balances.map(({ user, nat }) => (
                                     <div
                                       key={user.id}
-                                      className="text-[12.5px] text-slate-500 dark:text-slate-400"
+                                      className="text-[13px] text-slate-500 dark:text-slate-400"
                                     >
                                       {`${user.ten}: `}
                                       <span
@@ -1767,7 +1767,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({
                                     </div>
                                   ))
                                 ) : (
-                                  <span className="text-[12.5px] text-slate-400">—</span>
+                                  <span className="text-[13px] text-slate-400">—</span>
                                 )}
                               </div>
                               <ChevronRight className="w-4 h-4 text-slate-300 dark:text-slate-600" />
