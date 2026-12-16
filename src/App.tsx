@@ -793,7 +793,7 @@ function AppInner() {
     icon: React.ComponentType<{ className?: string }>;
     badge?: number;
   }[] = [
-    { id: 'stats', label: 'Thống kê', icon: BarChart3 },
+    { id: 'stats', label: 'Biểu đồ', icon: BarChart3 },
     { id: 'trans', label: 'Sổ', icon: BookOpen },
     { id: 'accounts', label: 'Tài sản', icon: Wallet, badge: pendingCnCount },
     { id: 'more', label: 'Khác', icon: Settings },
