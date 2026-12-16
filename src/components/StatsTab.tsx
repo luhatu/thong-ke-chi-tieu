@@ -233,12 +233,12 @@ const FlowDonutCard: React.FC<FlowDonutCardProps> = ({
   groups,
   emptyText,
 }) => {
-  const cx = 103;
+  const cx = 110;
   const cy = 89;
-  const radius = 40;
+  const radius = 39;
   const strokeWidth = 11.5;
   const circumference = 2 * Math.PI * radius;
-  const labelRadius = 54;
+  const labelRadius = 51;
 
   let offsetAcc = 0;
   let angleAcc = -Math.PI / 2;
@@ -264,10 +264,13 @@ const FlowDonutCard: React.FC<FlowDonutCardProps> = ({
     .map((seg) => {
       const cos = Math.cos(seg.midAngle);
       const sin = Math.sin(seg.midAngle);
-      const x = cx + cos * labelRadius;
-      const y = cy + sin * labelRadius;
       const textAnchor: 'start' | 'end' | 'middle' =
         cos > 0.28 ? 'start' : cos < -0.28 ? 'end' : 'middle';
+      let x = cx + cos * labelRadius;
+      if (textAnchor === 'start') x = Math.min(x, 166);
+      else if (textAnchor === 'end') x = Math.max(x, 54);
+      else x = Math.max(36, Math.min(184, x));
+      const y = Math.max(20, Math.min(148, cy + sin * labelRadius));
       return { ...seg, x, y, textAnchor };
     })
     .filter((lbl) => {
@@ -288,14 +291,14 @@ const FlowDonutCard: React.FC<FlowDonutCardProps> = ({
       : totalStr.length >= 8
       ? 13
       : totalStr.length >= 6
-      ? 15.5
-      : 17.5;
+      ? 15
+      : 17;
 
   return (
-    <div className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 p-1.5 sm:p-3.5 flex flex-col">
+    <div className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 p-1.5 sm:p-3.5 flex flex-col overflow-hidden">
       {/* Donut with SVG-scaled center text & larger 2-line slice value+% labels */}
-      <div className="relative w-full max-w-[235px] mx-auto aspect-[206/178] flex items-center justify-center">
-        <svg viewBox="0 0 206 178" className="w-full h-full overflow-visible">
+      <div className="relative w-full max-w-[244px] mx-auto aspect-[220/178] flex items-center justify-center">
+        <svg viewBox="0 0 220 178" className="w-full h-full">
           <g transform={`rotate(-90 ${cx} ${cy})`}>
             <circle
               cx={cx}
@@ -348,7 +351,7 @@ const FlowDonutCard: React.FC<FlowDonutCardProps> = ({
           {/* Outer slice labels: amount on line 1, % on line 2 */}
           {sliceLabels.map((lbl) => {
             const sumStr = fmtInt(lbl.sum);
-            const sumFont = sumStr.length >= 7 ? 13 : 15;
+            const sumFont = sumStr.length >= 7 ? 12 : sumStr.length >= 6 ? 13 : 14.5;
             return (
               <text
                 key={lbl.id}
@@ -693,11 +696,11 @@ export const StatsTab: React.FC<StatsTabProps> = ({
       {/* Compact Header: [Thu chi | Tài sản] + [Tôi | Cả nhà] */}
       <div className="bg-white dark:bg-[#182026] border-b border-slate-200 dark:border-slate-800 px-3 sm:px-4 py-2">
         <div className="max-w-5xl mx-auto flex items-center justify-between gap-2">
-          <div className="flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-900">
+          <div className="flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-900 shrink-0">
             <button
               type="button"
               onClick={() => setMode('thuchi')}
-              className={`px-3.5 h-8 rounded-lg text-[13px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+              className={`px-3 h-8 rounded-lg text-[13px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 mode === 'thuchi'
                   ? 'bg-white dark:bg-[#182026] text-slate-900 dark:text-white shadow-xs'
                   : 'text-slate-500 dark:text-slate-400'
@@ -708,7 +711,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
             <button
               type="button"
               onClick={() => setMode('taisan')}
-              className={`px-3.5 h-8 rounded-lg text-[13px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+              className={`px-3 h-8 rounded-lg text-[13px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 mode === 'taisan'
                   ? 'bg-white dark:bg-[#182026] text-teal-700 dark:text-teal-300 shadow-xs'
                   : 'text-slate-500 dark:text-slate-400'
@@ -718,11 +721,11 @@ export const StatsTab: React.FC<StatsTabProps> = ({
             </button>
           </div>
 
-          <div className="flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-900">
+          <div className="flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-900 shrink-0">
             <button
               type="button"
               onClick={() => onWhoChange('me')}
-              className={`px-3 h-8 rounded-lg text-[13px] font-semibold transition-colors cursor-pointer ${
+              className={`px-3 h-8 rounded-lg text-[13px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 who === 'me'
                   ? 'bg-white dark:bg-[#182026] text-slate-900 dark:text-white shadow-xs'
                   : 'text-slate-500 dark:text-slate-400'
@@ -733,7 +736,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
             <button
               type="button"
               onClick={() => onWhoChange('all')}
-              className={`px-3 h-8 rounded-lg text-[13px] font-semibold transition-colors cursor-pointer ${
+              className={`px-3 h-8 rounded-lg text-[13px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 who === 'all'
                   ? 'bg-white dark:bg-[#182026] text-slate-900 dark:text-white shadow-xs'
                   : 'text-slate-500 dark:text-slate-400'
@@ -1006,7 +1009,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
             <div className="space-y-2">
               <div className="px-1 flex items-center justify-between">
                 <span className="text-[14.5px] sm:text-[15.5px] font-bold text-slate-800 dark:text-slate-100">
-                  Tháng {String(mNum).padStart(2, '0')}/{yNum}
+                  T{mNum}/{yNum}
                 </span>
                 <span className="font-num text-[13px] sm:text-[14px] font-semibold text-slate-500 dark:text-slate-400">
                   Chênh lệch:{' '}
@@ -1045,7 +1048,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
               <div className="space-y-2">
                 <div className="px-1">
                   <span className="text-[14.5px] sm:text-[15.5px] font-bold text-slate-800 dark:text-slate-100">
-                    Tháng {String(mNum).padStart(2, '0')}/{yNum}
+                    T{mNum}/{yNum}
                   </span>
                 </div>
 

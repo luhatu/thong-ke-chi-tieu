@@ -690,8 +690,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                         >
                           <ChevronLeft className="w-4 h-4" />
                         </button>
-                        <span className="text-[14px] font-bold text-slate-900 dark:text-white tabular-nums min-w-[92px] text-center">
-                          Tháng {calM}/{calY}
+                        <span className="text-[14px] font-bold text-slate-900 dark:text-white tabular-nums min-w-[82px] text-center">
+                          T{calM}/{calY}
                         </span>
                         <button
                           type="button"

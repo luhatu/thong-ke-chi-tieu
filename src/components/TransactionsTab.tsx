@@ -772,9 +772,9 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
 
   return (
     <div className="flex flex-col h-full">
-      {/* Compact Header: [Trong tháng | Theo tài khoản] + [Search] + [Tôi | Cả nhà] */}
-      <div className="bg-white dark:bg-[#182026] border-b border-slate-200 dark:border-slate-800 px-2.5 sm:px-4 py-2 space-y-2">
-        <div className="max-w-3xl mx-auto flex items-center justify-between gap-1.5 sm:gap-2">
+      {/* Compact Header: [Tháng | Tài khoản] + [Search] + [Tôi | Cả nhà] */}
+      <div className="bg-white dark:bg-[#182026] border-b border-slate-200 dark:border-slate-800 px-3 sm:px-4 py-2 space-y-2">
+        <div className="max-w-5xl mx-auto flex items-center justify-between gap-1.5 sm:gap-2">
           <div className="flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-900 shrink-0">
             <button
               type="button"
@@ -782,13 +782,13 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                 setViewMode('month');
                 setSearchOpen(false);
               }}
-              className={`px-2.5 sm:px-3.5 h-8 rounded-lg text-[12.5px] sm:text-[13px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+              className={`px-3 h-8 rounded-lg text-[13px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 viewMode === 'month' && !searchOpen
                   ? 'bg-white dark:bg-[#182026] text-slate-900 dark:text-white shadow-xs'
                   : 'text-slate-500 dark:text-slate-400'
               }`}
             >
-              Trong tháng
+              Tháng
             </button>
             <button
               type="button"
@@ -796,13 +796,13 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                 setViewMode('account');
                 setSearchOpen(false);
               }}
-              className={`px-2.5 sm:px-3.5 h-8 rounded-lg text-[12.5px] sm:text-[13px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+              className={`px-3 h-8 rounded-lg text-[13px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 viewMode === 'account' && !searchOpen
                   ? 'bg-white dark:bg-[#182026] text-teal-700 dark:text-teal-300 shadow-xs'
                   : 'text-slate-500 dark:text-slate-400'
               }`}
             >
-              Theo tài khoản
+              Tài khoản
             </button>
           </div>
 
@@ -828,7 +828,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
             <button
               type="button"
               onClick={() => onWhoChange('me')}
-              className={`px-2.5 sm:px-3 h-8 rounded-lg text-[12.5px] sm:text-[13px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+              className={`px-3 h-8 rounded-lg text-[13px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 who === 'me'
                   ? 'bg-white dark:bg-[#182026] text-slate-900 dark:text-white shadow-xs'
                   : 'text-slate-500 dark:text-slate-400'
@@ -839,7 +839,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
             <button
               type="button"
               onClick={() => onWhoChange('all')}
-              className={`px-2.5 sm:px-3 h-8 rounded-lg text-[12.5px] sm:text-[13px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+              className={`px-3 h-8 rounded-lg text-[13px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 who === 'all'
                   ? 'bg-white dark:bg-[#182026] text-slate-900 dark:text-white shadow-xs'
                   : 'text-slate-500 dark:text-slate-400'
@@ -852,7 +852,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
 
         {/* Slide-down Full-History Search Bar */}
         {searchOpen && (
-          <div className="max-w-3xl mx-auto space-y-1.5 pt-0.5">
+          <div className="max-w-5xl mx-auto space-y-1.5 pt-0.5">
             <div className="flex items-center gap-1.5">
               <div className="relative flex-1 min-w-0">
                 <Search className="w-4 h-4 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
@@ -944,8 +944,8 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
 
       {/* Pinned Chart Area (only when search bar is closed) */}
       {!searchOpen && (
-        <div className="bg-white dark:bg-[#182026] border-b border-slate-200 dark:border-slate-800 px-2 sm:px-4 pt-2 pb-2">
-          <div className="max-w-3xl mx-auto space-y-2">
+        <div className="bg-white dark:bg-[#182026] border-b border-slate-200 dark:border-slate-800 px-3 sm:px-4 pt-2 pb-2">
+          <div className="max-w-5xl mx-auto space-y-2">
             {viewMode === 'month' ? (
               /* Pinned 6-Month Diverging Column Chart (Trong tháng) */
               <div
@@ -1009,19 +1009,8 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
 
                   {/* Plot Frame with inside Y-axis & inside top-right corner summary */}
                   <div className="flex-1 min-w-0 relative">
-                    {/* Top-left pill if selected month scrolled out of view */}
-                    {!isSelectedMonthVisible && (
-                      <button
-                        type="button"
-                        onClick={() => setWindowEnd(month)}
-                        className="absolute left-1 top-0.5 z-20 px-1.5 py-0.5 rounded bg-slate-100/95 dark:bg-slate-800/95 text-[11.5px] font-semibold text-slate-600 dark:text-slate-300 shadow-xs cursor-pointer"
-                      >
-                        Về T{mNum}/{yNum}
-                      </button>
-                    )}
-
                     {/* Top-right inside-chart summary: T12/2026: +Vào −Ra (Chênh) */}
-                    <div className="pointer-events-none absolute right-1 top-0.5 z-20 px-1.5 py-0.5 rounded bg-white/85 dark:bg-[#182026]/85 font-num text-[11.5px] sm:text-[12.5px] font-semibold flex items-center gap-1.5 shadow-2xs">
+                    <div className="pointer-events-none absolute right-0.5 top-0.5 z-20 max-w-[74%] px-1.5 py-0.5 rounded bg-white/85 dark:bg-[#182026]/85 font-num text-[11px] sm:text-[12.5px] font-semibold flex flex-wrap items-center justify-end gap-x-1.5 gap-y-0 leading-tight shadow-2xs">
                       <span className="text-slate-500 dark:text-slate-400">
                         T{mNum}/{yNum}:
                       </span>
@@ -1158,7 +1147,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                   </button>
                 </div>
 
-                <div className="mt-1 flex items-center justify-center gap-4 text-[12px] sm:text-[13px] text-slate-600 dark:text-slate-300">
+                <div className="mt-1 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[12px] sm:text-[13px] text-slate-600 dark:text-slate-300">
                   <span className="inline-flex items-center gap-1.5">
                     <span className="w-2.5 h-2.5 rounded-xs bg-[#10B981]" />
                     Vào
@@ -1167,6 +1156,15 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                     <span className="w-2.5 h-2.5 rounded-xs bg-[#EF5350]" />
                     Ra
                   </span>
+                  {!isSelectedMonthVisible && (
+                    <button
+                      type="button"
+                      onClick={() => setWindowEnd(month)}
+                      className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[12px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                    >
+                      Về T{mNum}/{yNum}
+                    </button>
+                  )}
                 </div>
               </div>
             ) : (
@@ -1241,27 +1239,8 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
 
                     {/* Plot Frame with inside Y-axis & top-right selected group summary */}
                     <div className="flex-1 min-w-0 relative">
-                      {!isSelectedGroupVisible && selectedGroupBar && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const idx = groupChartAll.bars.findIndex(
-                              (b) => b.group.id === selectedGroupId
-                            );
-                            if (idx >= 0) {
-                              setGroupWindowStart(
-                                Math.min(idx, maxGroupWindowStart)
-                              );
-                            }
-                          }}
-                          className="absolute left-1 top-0.5 z-20 px-1.5 py-0.5 rounded bg-slate-100/95 dark:bg-slate-800/95 text-[11.5px] font-semibold text-slate-600 dark:text-slate-300 shadow-xs cursor-pointer"
-                        >
-                          Về {selectedGroupBar.group.ten}
-                        </button>
-                      )}
-
                       {selectedGroupBar && (
-                        <div className="pointer-events-none absolute right-1 top-0.5 z-20 px-1.5 py-0.5 rounded bg-white/85 dark:bg-[#182026]/85 font-num text-[11.5px] sm:text-[12.5px] font-semibold flex items-center gap-1.5 shadow-2xs">
+                        <div className="pointer-events-none absolute right-0.5 top-0.5 z-20 max-w-[74%] px-1.5 py-0.5 rounded bg-white/85 dark:bg-[#182026]/85 font-num text-[11px] sm:text-[12.5px] font-semibold flex flex-wrap items-center justify-end gap-x-1.5 gap-y-0 leading-tight shadow-2xs">
                           <span className="text-slate-500 dark:text-slate-400">
                             {selectedGroupBar.group.ten}:
                           </span>
@@ -1411,7 +1390,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                     )}
                   </div>
 
-                  <div className="mt-1 flex items-center justify-center gap-4 text-[12px] sm:text-[13px] text-slate-600 dark:text-slate-300">
+                  <div className="mt-1 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[12px] sm:text-[13px] text-slate-600 dark:text-slate-300">
                     <span className="inline-flex items-center gap-1.5">
                       <span className="w-2.5 h-2.5 rounded-xs bg-[#2563EB]" />
                       Vào
@@ -1420,6 +1399,24 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                       <span className="w-2.5 h-2.5 rounded-xs bg-[#F97316]" />
                       Ra
                     </span>
+                    {!isSelectedGroupVisible && selectedGroupBar && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const idx = groupChartAll.bars.findIndex(
+                            (b) => b.group.id === selectedGroupId
+                          );
+                          if (idx >= 0) {
+                            setGroupWindowStart(
+                              Math.min(idx, maxGroupWindowStart)
+                            );
+                          }
+                        }}
+                        className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[12px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                      >
+                        Về {selectedGroupBar.group.ten}
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -1464,8 +1461,8 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
       )}
 
       {/* Scrollable Body (NO horizontal touch swipe here) */}
-      <div className="flex-1 overflow-y-auto overflow-x-hidden pb-24 lg:pb-8">
-        <div className="max-w-3xl mx-auto p-2 sm:p-2.5 space-y-1.5">
+      <div className="flex-1 overflow-y-auto overflow-x-hidden p-2 sm:p-4 pb-24 lg:pb-8">
+        <div className="max-w-5xl mx-auto space-y-1.5">
           {pendingCnCount > 0 && onGoAccounts && (
             <button
               type="button"
