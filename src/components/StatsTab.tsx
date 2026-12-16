@@ -8,6 +8,7 @@ import {
   monthEndDate,
   r1,
   shiftMonth,
+  today,
 } from '../lib/format';
 import {
   balanceAtDate,
@@ -232,12 +233,12 @@ const FlowDonutCard: React.FC<FlowDonutCardProps> = ({
   groups,
   emptyText,
 }) => {
-  const cx = 110;
-  const cy = 95;
-  const radius = 48;
-  const strokeWidth = 17;
+  const cx = 115;
+  const cy = 102;
+  const radius = 50;
+  const strokeWidth = 14;
   const circumference = 2 * Math.PI * radius;
-  const labelRadius = 69;
+  const labelRadius = 70;
 
   let offsetAcc = 0;
   let angleAcc = -Math.PI / 2;
@@ -272,8 +273,8 @@ const FlowDonutCard: React.FC<FlowDonutCardProps> = ({
     .filter((lbl) => {
       const collides = placedLabels.some(
         (p) =>
-          Math.hypot(lbl.x - p.x, lbl.y - p.y) < 26 ||
-          (Math.abs(lbl.y - p.y) < 14 && Math.abs(lbl.x - p.x) < 42)
+          Math.hypot(lbl.x - p.x, lbl.y - p.y) < 36 ||
+          (Math.abs(lbl.y - p.y) < 26 && Math.abs(lbl.x - p.x) < 48)
       );
       if (collides) return false;
       placedLabels.push({ x: lbl.x, y: lbl.y });
@@ -281,18 +282,20 @@ const FlowDonutCard: React.FC<FlowDonutCardProps> = ({
     });
 
   const totalStr = fmtInt(total);
-  const centerAmtClass =
+  const centerAmtFontSize =
     totalStr.length >= 10
-      ? 'text-[11px] sm:text-[12.5px]'
+      ? 12
       : totalStr.length >= 8
-      ? 'text-[12.5px] sm:text-[14px]'
-      : 'text-[14px] sm:text-[16px]';
+      ? 14
+      : totalStr.length >= 6
+      ? 15.5
+      : 17.5;
 
   return (
     <div className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 p-2 sm:p-3.5 flex flex-col">
-      {/* Donut with outer slice value labels for large slices */}
-      <div className="relative w-full max-w-[205px] mx-auto aspect-[220/190] flex items-center justify-center">
-        <svg viewBox="0 0 220 190" className="w-full h-full overflow-visible">
+      {/* Donut with SVG-scaled center text & 2-line slice value+% labels */}
+      <div className="relative w-full max-w-[215px] mx-auto aspect-[230/204] flex items-center justify-center">
+        <svg viewBox="0 0 230 204" className="w-full h-full overflow-visible">
           <g transform={`rotate(-90 ${cx} ${cy})`}>
             <circle
               cx={cx}
@@ -318,38 +321,56 @@ const FlowDonutCard: React.FC<FlowDonutCardProps> = ({
             ))}
           </g>
 
+          {/* Center label & total constrained safely inside inner ring */}
+          <text
+            x={cx}
+            y={cy - 10}
+            textAnchor="middle"
+            dominantBaseline="central"
+            fill="currentColor"
+            className="text-slate-500 dark:text-slate-400 font-medium text-[11px]"
+          >
+            {title}
+          </text>
+          <text
+            x={cx}
+            y={cy + 10}
+            textAnchor="middle"
+            dominantBaseline="central"
+            fill="currentColor"
+            fontSize={centerAmtFontSize}
+            className={`font-num font-bold tracking-tight ${totalColorClass}`}
+          >
+            {totalStr}
+          </text>
+
+          {/* Outer slice labels: amount on line 1, % on line 2 */}
           {sliceLabels.map((lbl) => (
             <text
               key={lbl.id}
               x={lbl.x}
-              y={lbl.y}
+              y={lbl.y - 6}
               textAnchor={lbl.textAnchor}
               dominantBaseline="central"
               fill={lbl.color}
               stroke="currentColor"
               strokeWidth="3.5"
               paintOrder="stroke"
-              className="text-white dark:text-[#182026] font-num font-bold text-[11px] sm:text-[12px]"
+              className="text-white dark:text-[#182026] font-num"
             >
-              {fmtInt(lbl.sum)}
+              <tspan x={lbl.x} fontSize="11.5" fontWeight="700">
+                {fmtInt(lbl.sum)}
+              </tspan>
+              <tspan x={lbl.x} dy="13" fontSize="9.5" fontWeight="600">
+                {lbl.pct.toFixed(1)}%
+              </tspan>
             </text>
           ))}
         </svg>
-
-        <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-[28%]">
-          <span className="text-[10.5px] sm:text-[12px] font-medium text-slate-500 dark:text-slate-400 leading-tight">
-            {title}
-          </span>
-          <span
-            className={`font-num font-bold tracking-tight leading-tight max-w-full truncate mt-0.5 ${centerAmtClass} ${totalColorClass}`}
-          >
-            {totalStr}
-          </span>
-        </div>
       </div>
 
-      {/* Color legend only */}
-      <div className="mt-1.5 pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1.5 flex-1">
+      {/* Color legend only (no numbers) */}
+      <div className="mt-1 pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1.5 flex-1">
         {!groups.length ? (
           <p className="text-[12px] text-slate-400 text-center py-2">
             {emptyText}
@@ -358,25 +379,15 @@ const FlowDonutCard: React.FC<FlowDonutCardProps> = ({
           groups.map((g) => (
             <div
               key={g.id}
-              className="flex items-center justify-between gap-1.5 text-[11px] sm:text-[12.5px] leading-tight"
+              className="flex items-center gap-2 text-[12px] sm:text-[13px] leading-tight"
             >
-              <div className="flex items-center gap-1.5 min-w-0">
-                <span
-                  className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full shrink-0"
-                  style={{ backgroundColor: g.color }}
-                />
-                <span className="text-slate-700 dark:text-slate-200 font-medium truncate">
-                  {g.name}
-                </span>
-              </div>
-              <div className="flex items-center gap-1 shrink-0 font-num">
-                <span className="font-semibold text-slate-900 dark:text-white">
-                  {fmtInt(g.sum)}
-                </span>
-                <span className="text-[10px] sm:text-[11px] text-slate-400">
-                  {g.pct.toFixed(1)}%
-                </span>
-              </div>
+              <span
+                className="w-2.5 h-2.5 rounded-full shrink-0"
+                style={{ backgroundColor: g.color }}
+              />
+              <span className="text-slate-700 dark:text-slate-200 font-medium truncate">
+                {g.name}
+              </span>
             </div>
           ))
         )}
@@ -407,6 +418,58 @@ export const StatsTab: React.FC<StatsTabProps> = ({
 
   const allTxs = useMemo(() => viewGd(D, q), [D, q]);
 
+  const { minWindowEnd, maxWindowEnd } = useMemo(() => {
+    const curYm = D.today?.slice(0, 7) || today().slice(0, 7);
+    let firstYm = '';
+    let lastYm = '';
+
+    if (mode === 'thuchi') {
+      for (const t of allTxs) {
+        if (
+          t.trang_thai !== 'ok' ||
+          (t.loai !== 'thu' && t.loai !== 'chi') ||
+          (who !== 'all' && t.nguoi_id !== D.me.id) ||
+          (!includeAdj && t.la_dieu_chinh)
+        ) {
+          continue;
+        }
+        const ym = t.ngay.slice(0, 7);
+        if (!firstYm || ym < firstYm) firstYm = ym;
+        if (!lastYm || ym > lastYm) lastYm = ym;
+      }
+      if (!firstYm) firstYm = curYm;
+      if (!lastYm) lastYm = curYm;
+    } else {
+      for (const t of allTxs) {
+        if (t.trang_thai !== 'ok') continue;
+        if (who !== 'all' && t.nguoi_id !== D.me.id) continue;
+        const ym = t.ngay.slice(0, 7);
+        if (!firstYm || ym < firstYm) firstYm = ym;
+        if (!lastYm || ym > lastYm) lastYm = ym;
+      }
+      for (const c of D.cs) {
+        const ym = c.ngay.slice(0, 7);
+        if (!firstYm || ym < firstYm) firstYm = ym;
+        if (!lastYm || ym > lastYm) lastYm = ym;
+      }
+      if (!firstYm) firstYm = curYm;
+      if (!lastYm || curYm > lastYm) lastYm = curYm;
+    }
+
+    const plus2 = shiftMonth(firstYm, 2);
+    const minEnd = plus2 <= lastYm ? plus2 : firstYm;
+    const maxEnd = shiftMonth(lastYm, 3);
+    return { minWindowEnd: minEnd, maxWindowEnd: maxEnd };
+  }, [D, allTxs, mode, who, includeAdj]);
+
+  useEffect(() => {
+    setWindowEnd((cur) => {
+      if (cur < minWindowEnd) return minWindowEnd;
+      if (cur > maxWindowEnd) return maxWindowEnd;
+      return cur;
+    });
+  }, [minWindowEnd, maxWindowEnd]);
+
   const months6 = useMemo(
     () => [-5, -4, -3, -2, -1, 0].map((d) => shiftMonth(windowEnd, d)),
     [windowEnd]
@@ -417,10 +480,16 @@ export const StatsTab: React.FC<StatsTabProps> = ({
     if (month !== prevMonthRef.current) {
       prevMonthRef.current = month;
       if (!months6.includes(month)) {
-        setWindowEnd(month);
+        setWindowEnd(
+          month < minWindowEnd
+            ? minWindowEnd
+            : month > maxWindowEnd
+            ? maxWindowEnd
+            : month
+        );
       }
     }
-  }, [month, months6]);
+  }, [month, months6, minWindowEnd, maxWindowEnd]);
 
   // Batch fetch historical snapshots for all 6 visible months (plus selected month) in Tài sản mode
   useEffect(() => {
@@ -584,8 +653,20 @@ export const StatsTab: React.FC<StatsTabProps> = ({
       ? 'text-[15.5px] sm:text-[17px]'
       : 'text-[17px] sm:text-[18px]';
 
+  const canShiftPast = windowEnd > minWindowEnd;
+  const canShiftFuture = windowEnd < maxWindowEnd;
+
   const shiftWindow3 = (dir: -1 | 1) => {
-    setWindowEnd((cur) => shiftMonth(cur, dir * 3));
+    setWindowEnd((cur) => {
+      if (dir === -1) {
+        if (cur <= minWindowEnd) return cur;
+        const next = shiftMonth(cur, -3);
+        return next < minWindowEnd ? minWindowEnd : next;
+      }
+      if (cur >= maxWindowEnd) return cur;
+      const next = shiftMonth(cur, 3);
+      return next > maxWindowEnd ? maxWindowEnd : next;
+    });
   };
 
   const isSelectedVisible = months6.includes(month);
@@ -758,9 +839,14 @@ export const StatsTab: React.FC<StatsTabProps> = ({
             >
               <button
                 type="button"
+                disabled={!canShiftPast}
                 onClick={() => shiftWindow3(-1)}
                 aria-label="Lùi 3 tháng"
-                className="w-6 sm:w-8 h-14 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 cursor-pointer"
+                className={`w-6 sm:w-8 h-14 rounded-lg flex items-center justify-center shrink-0 transition-opacity ${
+                  canShiftPast
+                    ? 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer'
+                    : 'text-slate-300 dark:text-slate-700 opacity-35 cursor-default'
+                }`}
               >
                 <ChevronLeft className="w-4 h-4 sm:w-5 sm:h-5" />
               </button>
@@ -840,15 +926,26 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                             </div>
                           </div>
 
-                          <span
-                            className={`mt-1 font-num text-[9.5px] sm:text-[11px] tracking-tighter whitespace-nowrap ${
-                              isSel
-                                ? 'font-bold text-slate-900 dark:text-white'
-                                : 'font-medium text-slate-500 dark:text-slate-400'
-                            }`}
-                          >
-                            {label}
-                          </span>
+                          <div className="mt-1 flex flex-col items-center leading-[1.1] font-num">
+                            <span
+                              className={`text-[10.5px] sm:text-[11.5px] ${
+                                isSel
+                                  ? 'font-bold text-slate-900 dark:text-white'
+                                  : 'font-semibold text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              {bm}
+                            </span>
+                            <span
+                              className={`text-[9px] sm:text-[10px] ${
+                                isSel
+                                  ? 'font-semibold text-slate-700 dark:text-slate-200'
+                                  : 'text-slate-400'
+                              }`}
+                            >
+                              {by.slice(2)}
+                            </span>
+                          </div>
                         </button>
                       );
                     })}
@@ -858,9 +955,14 @@ export const StatsTab: React.FC<StatsTabProps> = ({
 
               <button
                 type="button"
+                disabled={!canShiftFuture}
                 onClick={() => shiftWindow3(1)}
                 aria-label="Tiến 3 tháng"
-                className="w-6 sm:w-8 h-14 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 cursor-pointer"
+                className={`w-6 sm:w-8 h-14 rounded-lg flex items-center justify-center shrink-0 transition-opacity ${
+                  canShiftFuture
+                    ? 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer'
+                    : 'text-slate-300 dark:text-slate-700 opacity-35 cursor-default'
+                }`}
               >
                 <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5" />
               </button>
@@ -880,14 +982,16 @@ export const StatsTab: React.FC<StatsTabProps> = ({
 
             {/* Adjustment Checkbox directly under column chart in Thu chi mode */}
             {mode === 'thuchi' && (
-              <label className="mt-2 pt-2 border-t border-slate-100 dark:border-slate-800 w-full flex items-center justify-center gap-2 text-[12px] sm:text-[13px] text-slate-600 dark:text-slate-400 cursor-pointer">
+              <label className="mt-2 pt-2 border-t border-slate-100 dark:border-slate-800 w-full flex items-center justify-center gap-2 text-[11.5px] sm:text-[13px] text-slate-600 dark:text-slate-400 cursor-pointer whitespace-nowrap">
                 <input
                   type="checkbox"
                   checked={includeAdj}
                   onChange={(e) => setIncludeAdj(e.target.checked)}
                   className="w-4 h-4 rounded accent-[#EF5350] shrink-0"
                 />
-                <span>Gồm khoản chi/thu tạo từ đối soát (chi chưa rõ)</span>
+                <span className="truncate">
+                  Gồm khoản chi/thu tạo từ đối soát (chưa rõ)
+                </span>
               </label>
             )}
           </div>
