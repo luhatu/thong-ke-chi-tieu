@@ -3,6 +3,7 @@ import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { BcNetData, BootData, QueueItem, Transaction } from '../types';
 import {
   ACC_TYPE_META,
+  computeDynamicAxis,
   dateShort,
   fmtInt,
   monthEndDate,
@@ -37,34 +38,6 @@ interface FlowGroup {
   color: string;
   sum: number;
   pct: number;
-}
-
-function niceAxisMax(rawMax: number): number {
-  if (!(rawMax > 0)) return 1000;
-  const exp = Math.floor(Math.log10(rawMax));
-  const base = Math.pow(10, exp);
-  const frac = rawMax / base;
-  const niceFrac =
-    frac <= 1.2
-      ? 1.2
-      : frac <= 1.5
-      ? 1.5
-      : frac <= 2
-      ? 2
-      : frac <= 2.5
-      ? 2.5
-      : frac <= 3
-      ? 3
-      : frac <= 4
-      ? 4
-      : frac <= 5
-      ? 5
-      : frac <= 6
-      ? 6
-      : frac <= 8
-      ? 8
-      : 10;
-  return niceFrac * base;
 }
 
 function computeFlowBreakdown(
@@ -588,11 +561,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
         }
         return { ym, pos: r1(thu), neg: r1(chi) };
       });
-      const rawMax = Math.max(
-        ...bars.map((b) => Math.max(b.pos, b.neg)),
-        0
-      );
-      return { bars, axisMax: niceAxisMax(rawMax) };
+      return { bars, axis: computeDynamicAxis(bars) };
     }
 
     const bars = months6.map((ym) => {
@@ -603,8 +572,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
         neg: r1(Math.abs(snap.debtSignedTotal)),
       };
     });
-    const rawMax = Math.max(...bars.map((b) => Math.max(b.pos, b.neg)), 0);
-    return { bars, axisMax: niceAxisMax(rawMax) };
+    return { bars, axis: computeDynamicAxis(bars) };
   }, [mode, months6, allTxs, D, q, who, includeAdj, bcByMonth]);
 
   // Selected month Thu & Chi donuts
@@ -643,50 +611,74 @@ export const StatsTab: React.FC<StatsTabProps> = ({
     '#6366F1',
   ];
 
-  const assetGroupsWithMeta = useMemo(() => {
-    if (!assetSnapshot) return [];
+  const {
+    positiveAssetGroups,
+    debtGroups,
+    assetPosTotal,
+    displayDebtSigned,
+    debtAbsTotal,
+  } = useMemo(() => {
+    if (!assetSnapshot) {
+      return {
+        positiveAssetGroups: [],
+        debtGroups: [],
+        assetPosTotal: 0,
+        displayDebtSigned: 0,
+        debtAbsTotal: 0,
+      };
+    }
+
+    const rawPos = assetSnapshot.groupRows
+      .filter((g) => g.main.phia !== 'no' && g.sum >= 0)
+      .sort((a, b) => b.sum - a.sum);
+    const posTotal = r1(rawPos.reduce((s, g) => s + g.sum, 0));
+
     let posIdx = 0;
-    const posTotal = assetSnapshot.positiveTotal;
-    const maxScale = Math.max(
-      posTotal,
-      Math.abs(assetSnapshot.debtSignedTotal),
-      1
+    const positiveAssetGroups = rawPos.map((g) => {
+      const color =
+        g.sum > 0
+          ? posIdx === 0
+            ? g.typeMeta.color
+            : ASSET_PALETTE[posIdx % ASSET_PALETTE.length]
+          : '#94A3B8';
+      if (g.sum > 0) posIdx++;
+      const pctOfAssets = posTotal > 0 ? (g.sum / posTotal) * 100 : 0;
+      return {
+        ...g,
+        color,
+        pctOfAssets,
+      };
+    });
+
+    const rawDebt = assetSnapshot.groupRows
+      .filter((g) => g.main.phia === 'no' || g.sum < 0)
+      .sort((a, b) => Math.abs(b.sum) - Math.abs(a.sum));
+    const debtSigned = r1(rawDebt.reduce((s, g) => s + g.sum, 0));
+    const debtAbs = r1(
+      rawDebt.reduce((s, g) => s + Math.abs(Math.min(0, g.sum)), 0)
     );
-    return assetSnapshot.groupRows
-      .map((g) => {
-        const isDebt = g.main.phia === 'no' || g.sum < 0;
-        const color = isDebt
-          ? '#E53935'
-          : posIdx === 0
-          ? g.typeMeta.color
-          : ASSET_PALETTE[posIdx % ASSET_PALETTE.length];
-        if (!isDebt) posIdx++;
-        const posVal = !isDebt && g.sum > 0 ? g.sum : 0;
-        const pctOfAssets =
-          posTotal > 0 && !isDebt ? (posVal / posTotal) * 100 : 0;
-        const barPct = (Math.abs(g.sum) / maxScale) * 100;
-        return {
-          ...g,
-          isDebt,
-          color,
-          posVal,
-          pctOfAssets,
-          barPct,
-        };
-      })
-      .sort((a, b) => {
-        if (a.isDebt !== b.isDebt) return a.isDebt ? 1 : -1;
-        return Math.abs(b.sum) - Math.abs(a.sum);
-      });
+    const debtGroups = rawDebt.map((g) => ({
+      ...g,
+      color: '#E53935',
+      pctOfDebt:
+        debtAbs > 0 && g.sum < 0 ? (Math.abs(g.sum) / debtAbs) * 100 : 0,
+    }));
+
+    return {
+      positiveAssetGroups,
+      debtGroups,
+      assetPosTotal: posTotal,
+      displayDebtSigned: debtSigned,
+      debtAbsTotal: debtAbs,
+    };
   }, [assetSnapshot]);
 
-  const assetPosTotal = assetGroupsWithMeta.reduce((s, g) => s + g.posVal, 0);
-  const assetDonutSlices: DonutSliceInput[] = assetGroupsWithMeta
-    .filter((g) => g.posVal > 0)
+  const assetDonutSlices: DonutSliceInput[] = positiveAssetGroups
+    .filter((g) => g.sum > 0)
     .map((g) => ({
       id: g.main.id,
       color: g.color,
-      sum: g.posVal,
+      sum: g.sum,
       pct: g.pctOfAssets,
     }));
 
@@ -725,7 +717,11 @@ export const StatsTab: React.FC<StatsTabProps> = ({
       return !c || c.ngay !== monthEndDate(ym);
     });
 
-  const halfTick = Math.round(chartData.axisMax / 2);
+  const axis = chartData.axis;
+  const showPosHalf = axis.posRatio >= 0.3;
+  const showNegHalf = axis.negRatio >= 0.3;
+  const posTopTight = axis.posRatio > 0 && axis.posRatio < 0.14;
+  const negBotTight = axis.negRatio > 0 && axis.negRatio < 0.14;
 
   return (
     <div className="flex flex-col h-full">
@@ -874,33 +870,95 @@ export const StatsTab: React.FC<StatsTabProps> = ({
 
               {/* Y-Axis + 6 Columns */}
               <div className="flex-1 min-w-0 flex items-start">
-                {/* Y-Axis labels aligned strictly to the plot height */}
-                <div className="relative w-12 sm:w-14 shrink-0 mr-1.5 mt-5 h-[134px] sm:h-[148px] font-num text-[11.5px] sm:text-[12.5px] text-slate-400 leading-none pointer-events-none select-none">
-                  <span className="absolute right-0 top-0 whitespace-nowrap">
-                    +{fmtInt(chartData.axisMax)}
-                  </span>
-                  <span className="absolute right-0 top-1/4 -translate-y-1/2 whitespace-nowrap">
-                    +{fmtInt(halfTick)}
-                  </span>
-                  <span className="absolute right-0 top-1/2 -translate-y-1/2 text-slate-500 font-semibold whitespace-nowrap">
+                {/* Y-Axis labels aligned strictly to dynamic asymmetric plot zones */}
+                <div className="relative w-12 sm:w-14 shrink-0 mr-1.5 mt-5 h-[132px] sm:h-[148px] font-num text-[11.5px] sm:text-[12.5px] text-slate-400 leading-none pointer-events-none select-none">
+                  {axis.posRatio > 0 && (
+                    <span
+                      className={`absolute right-0 whitespace-nowrap ${
+                        posTopTight ? 'bottom-full mb-0.5' : 'top-0'
+                      }`}
+                    >
+                      +{fmtInt(axis.posMax)}
+                    </span>
+                  )}
+                  {showPosHalf && (
+                    <span
+                      className="absolute right-0 -translate-y-1/2 whitespace-nowrap"
+                      style={{ top: `${(axis.posRatio / 2) * 100}%` }}
+                    >
+                      +{fmtInt(axis.posHalfTick)}
+                    </span>
+                  )}
+                  <span
+                    className={`absolute right-0 text-slate-500 font-semibold whitespace-nowrap ${
+                      axis.posRatio === 0
+                        ? 'top-0'
+                        : axis.negRatio === 0
+                        ? 'bottom-0'
+                        : '-translate-y-1/2'
+                    }`}
+                    style={
+                      axis.posRatio > 0 && axis.negRatio > 0
+                        ? { top: `${axis.posRatio * 100}%` }
+                        : undefined
+                    }
+                  >
                     0
                   </span>
-                  <span className="absolute right-0 top-3/4 -translate-y-1/2 whitespace-nowrap">
-                    −{fmtInt(halfTick)}
-                  </span>
-                  <span className="absolute right-0 bottom-0 whitespace-nowrap">
-                    −{fmtInt(chartData.axisMax)}
-                  </span>
+                  {showNegHalf && (
+                    <span
+                      className="absolute right-0 -translate-y-1/2 whitespace-nowrap"
+                      style={{
+                        top: `${(axis.posRatio + axis.negRatio / 2) * 100}%`,
+                      }}
+                    >
+                      −{fmtInt(axis.negHalfTick)}
+                    </span>
+                  )}
+                  {axis.negRatio > 0 && (
+                    <span
+                      className={`absolute right-0 whitespace-nowrap ${
+                        negBotTight ? 'top-full mt-0.5' : 'bottom-0'
+                      }`}
+                    >
+                      −{fmtInt(axis.negMax)}
+                    </span>
+                  )}
                 </div>
 
                 {/* Plot Columns */}
                 <div className="flex-1 min-w-0 relative">
-                  {/* Horizontal Grid Lines across the 134px/148px plot area */}
-                  <div className="absolute inset-x-0 top-5 h-[134px] sm:h-[148px] pointer-events-none">
+                  {/* Horizontal Grid Lines across the 132px/148px plot area */}
+                  <div className="absolute inset-x-0 top-5 h-[132px] sm:h-[148px] pointer-events-none">
                     <div className="absolute inset-x-0 top-0 border-t border-slate-100 dark:border-slate-800/80" />
-                    <div className="absolute inset-x-0 top-1/4 border-t border-dashed border-slate-100 dark:border-slate-800/80" />
-                    <div className="absolute inset-x-0 top-1/2 border-t border-slate-300 dark:border-slate-600" />
-                    <div className="absolute inset-x-0 top-3/4 border-t border-dashed border-slate-100 dark:border-slate-800/80" />
+                    {showPosHalf && (
+                      <div
+                        className="absolute inset-x-0 border-t border-dashed border-slate-100 dark:border-slate-800/80"
+                        style={{ top: `${(axis.posRatio / 2) * 100}%` }}
+                      />
+                    )}
+                    <div
+                      className={`absolute inset-x-0 border-t border-slate-300 dark:border-slate-600 ${
+                        axis.posRatio === 0
+                          ? 'top-0'
+                          : axis.negRatio === 0
+                          ? 'bottom-0'
+                          : ''
+                      }`}
+                      style={
+                        axis.posRatio > 0 && axis.negRatio > 0
+                          ? { top: `${axis.posRatio * 100}%` }
+                          : undefined
+                      }
+                    />
+                    {showNegHalf && (
+                      <div
+                        className="absolute inset-x-0 border-t border-dashed border-slate-100 dark:border-slate-800/80"
+                        style={{
+                          top: `${(axis.posRatio + axis.negRatio / 2) * 100}%`,
+                        }}
+                      />
+                    )}
                     <div className="absolute inset-x-0 bottom-0 border-t border-slate-100 dark:border-slate-800/80" />
                   </div>
 
@@ -909,12 +967,12 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                     {chartData.bars.map((b, idx) => {
                       const isSel = b.ym === month;
                       const posH =
-                        chartData.axisMax > 0
-                          ? Math.min(100, (b.pos / chartData.axisMax) * 100)
+                        axis.posMax > 0
+                          ? Math.min(100, (b.pos / axis.posMax) * 100)
                           : 0;
                       const negH =
-                        chartData.axisMax > 0
-                          ? Math.min(100, (b.neg / chartData.axisMax) * 100)
+                        axis.negMax > 0
+                          ? Math.min(100, (b.neg / axis.negMax) * 100)
                           : 0;
                       const posBarH = b.pos > 0 ? Math.max(3, posH) : 0;
                       const negBarH = b.neg > 0 ? Math.max(3, negH) : 0;
@@ -939,9 +997,12 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                               : 'hover:bg-slate-50/90 dark:hover:bg-slate-800/40'
                           }`}
                         >
-                          {/* Top positive half + bottom negative half = 134px / 148px */}
-                          <div className="w-full h-[134px] sm:h-[148px] mb-5 flex flex-col items-center">
-                            <div className="relative w-full flex-1 flex items-end justify-center px-1.5 sm:px-3">
+                          {/* Dynamic positive + negative zones = 132px / 148px */}
+                          <div className="w-full h-[132px] sm:h-[148px] mb-5 flex flex-col items-center">
+                            <div
+                              className="relative w-full flex items-end justify-center px-1.5 sm:px-3"
+                              style={{ height: `${axis.posRatio * 100}%` }}
+                            >
                               {isSel && (
                                 <span
                                   style={{ bottom: `${posBarH}%` }}
@@ -956,13 +1017,22 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                               )}
                               <div
                                 className="w-full max-w-[26px] rounded-t-sm bg-[#10B981] transition-all duration-200"
-                                style={{ height: `${posBarH}%` }}
+                                style={{
+                                  height: `${posBarH}%`,
+                                  minHeight: b.pos > 0 ? '2px' : undefined,
+                                }}
                               />
                             </div>
-                            <div className="relative w-full flex-1 flex items-start justify-center px-1.5 sm:px-3">
+                            <div
+                              className="relative w-full flex items-start justify-center px-1.5 sm:px-3"
+                              style={{ height: `${axis.negRatio * 100}%` }}
+                            >
                               <div
                                 className="w-full max-w-[26px] rounded-b-sm bg-[#EF5350] transition-all duration-200"
-                                style={{ height: `${negBarH}%` }}
+                                style={{
+                                  height: `${negBarH}%`,
+                                  minHeight: b.neg > 0 ? '2px' : undefined,
+                                }}
                               />
                               {isSel && (
                                 <span
@@ -1090,254 +1160,320 @@ export const StatsTab: React.FC<StatsTabProps> = ({
             </div>
           ) : (
             assetSnapshot && (
-              <div className="space-y-2">
-                <div className="px-1">
+              <div className="space-y-2.5 sm:space-y-3.5">
+                <div className="px-1 flex items-center justify-between">
                   <span className="text-[14.5px] sm:text-[15.5px] font-bold text-slate-800 dark:text-slate-100">
                     T{mNum}/{yNum}
                   </span>
+                  <span className="text-[13px] text-slate-400 tabular-nums">
+                    Đến {dateShort(assetSnapshot.cutoffDate)}
+                  </span>
                 </div>
 
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-3.5 items-start">
-                  {/* Donut Chart Card (matching UnifiedDonutSvg format) */}
-                  <div className="lg:col-span-5 bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 p-3 sm:p-4 flex flex-col items-center overflow-hidden">
-                    <UnifiedDonutSvg
-                      title="Tổng ròng"
-                      centerText={fmtSignedInt(assetSnapshot.grandTotal)}
-                      centerColorClass={
+                {/* 3-Column Net Worth Strip */}
+                <div className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 grid grid-cols-3 divide-x divide-slate-100 dark:divide-slate-800 overflow-hidden">
+                  <div className="py-2 px-2 text-center">
+                    <div className="text-[12.5px] sm:text-[13px] text-slate-500 dark:text-slate-400 leading-tight">
+                      Tài sản (+)
+                    </div>
+                    <div className="font-num text-[14.5px] sm:text-[15.5px] font-bold text-[#2563EB] dark:text-[#60A5FA] truncate leading-tight mt-0.5">
+                      +{fmtInt(assetPosTotal)}
+                    </div>
+                  </div>
+                  <div className="py-2 px-2 text-center">
+                    <div className="text-[12.5px] sm:text-[13px] text-slate-500 dark:text-slate-400 leading-tight">
+                      Công nợ (−)
+                    </div>
+                    <div className="font-num text-[14.5px] sm:text-[15.5px] font-bold text-[#E53935] dark:text-[#FF6B6B] truncate leading-tight mt-0.5">
+                      {fmtSignedInt(displayDebtSigned)}
+                    </div>
+                  </div>
+                  <div className="py-2 px-2 text-center">
+                    <div className="text-[12.5px] sm:text-[13px] text-slate-500 dark:text-slate-400 leading-tight">
+                      Tổng ròng
+                    </div>
+                    <div
+                      className={`font-num text-[14.5px] sm:text-[15.5px] font-bold truncate leading-tight mt-0.5 ${
                         assetSnapshot.grandTotal < 0
                           ? 'text-[#E53935] dark:text-[#FF6B6B]'
                           : 'text-teal-700 dark:text-teal-300'
-                      }
-                      slices={assetDonutSlices}
-                      sliceTotal={assetPosTotal}
-                    />
+                      }`}
+                    >
+                      {fmtSignedInt(assetSnapshot.grandTotal)}
+                    </div>
+                  </div>
+                </div>
 
-                    {/* Assets (+) vs Debt (-) ratio bars */}
-                    <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 w-full space-y-2 text-[13.5px]">
-                      {(() => {
-                        const assetDebtMax = Math.max(
-                          assetSnapshot.positiveTotal,
-                          Math.abs(assetSnapshot.debtSignedTotal),
-                          1
-                        );
-                        return (
-                          <>
-                            <div>
-                              <div className="flex items-center justify-between mb-0.5">
-                                <span className="text-slate-600 dark:text-slate-300 font-medium">
-                                  Tài sản (+)
-                                </span>
-                                <span className="font-num font-bold text-[#2563EB] dark:text-[#60A5FA]">
-                                  +{fmtInt(assetSnapshot.positiveTotal)}
-                                </span>
-                              </div>
-                              <div className="h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                                <div
-                                  className="h-full rounded-full bg-[#2563EB]"
-                                  style={{
-                                    width: `${
-                                      assetSnapshot.positiveTotal > 0
-                                        ? Math.max(
-                                            4,
-                                            (assetSnapshot.positiveTotal /
-                                              assetDebtMax) *
-                                              100
-                                          )
-                                        : 0
-                                    }%`,
-                                  }}
-                                />
-                              </div>
-                            </div>
+                {hasMultipleUsers && !assetSnapshot.hasExactBc && (
+                  <div className="p-2.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/50 text-[13px] text-amber-800 dark:text-amber-200">
+                    {assetSnapshot.outdatedBackend
+                      ? 'Hãy cập nhật file Code.gs mới (Deploy > New version) để hiển thị số dư lịch sử của thành viên khác.'
+                      : 'Đang tải số dư lịch sử của thành viên khác...'}
+                  </div>
+                )}
 
-                            <div>
-                              <div className="flex items-center justify-between mb-0.5">
-                                <span className="text-slate-600 dark:text-slate-300 font-medium">
-                                  Công nợ (−)
-                                </span>
-                                <span className="font-num font-bold text-[#E53935] dark:text-[#FF6B6B]">
-                                  {fmtSignedInt(assetSnapshot.debtSignedTotal)}
-                                </span>
-                              </div>
-                              <div className="h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                                <div
-                                  className="h-full rounded-full bg-[#E53935]"
-                                  style={{
-                                    width: `${
-                                      assetSnapshot.debtSignedTotal < 0
-                                        ? Math.max(
-                                            4,
-                                            (Math.abs(
-                                              assetSnapshot.debtSignedTotal
-                                            ) /
-                                              assetDebtMax) *
-                                              100
-                                          )
-                                        : 0
-                                    }%`,
-                                  }}
-                                />
-                              </div>
-                            </div>
-                          </>
-                        );
-                      })()}
-
-                      <div className="flex items-center justify-between pt-1.5 border-t border-slate-100 dark:border-slate-800 text-[13px]">
-                        <span className="font-semibold text-slate-900 dark:text-white">
-                          Đến {dateShort(assetSnapshot.cutoffDate)}
-                        </span>
-                        <span className="font-num font-bold text-slate-900 dark:text-white">
-                          {fmtSignedInt(assetSnapshot.grandTotal)}
-                        </span>
-                      </div>
+                {/* Card 1: Tài sản (+) Donut + Exact 1-to-1 Group Legend/Breakdown */}
+                <div className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 p-3 sm:p-4 overflow-hidden">
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-4 items-center">
+                    <div className="lg:col-span-5 flex flex-col items-center">
+                      <UnifiedDonutSvg
+                        title="Tài sản (+)"
+                        centerText={fmtInt(assetPosTotal)}
+                        centerColorClass="text-[#2563EB] dark:text-[#60A5FA]"
+                        slices={assetDonutSlices}
+                        sliceTotal={assetPosTotal}
+                      />
                     </div>
 
-                    {hasMultipleUsers && !assetSnapshot.hasExactBc && (
-                      <div className="mt-3 w-full p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-[13px] text-amber-800 dark:text-amber-200">
-                        {assetSnapshot.outdatedBackend
-                          ? 'Hãy cập nhật file Code.gs mới (Deploy > New version) để hiển thị số dư lịch sử của thành viên khác.'
-                          : 'Đang tải số dư lịch sử của thành viên khác...'}
-                      </div>
-                    )}
-                  </div>
+                    <div className="lg:col-span-7 pt-2.5 lg:pt-0 lg:pl-4 border-t lg:border-t-0 lg:border-l border-slate-100 dark:border-slate-800">
+                      {!positiveAssetGroups.length ? (
+                        <p className="text-[14px] text-slate-400 text-center py-3">
+                          Chưa có tài sản dương đến hết T{mNum}/{yNum}.
+                        </p>
+                      ) : (
+                        <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                          {positiveAssetGroups.map((g) => {
+                            const isCollapsed =
+                              expanded[`asset_${g.main.id}`] !== true;
+                            return (
+                              <div key={g.main.id}>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setExpanded((prev) => ({
+                                      ...prev,
+                                      [`asset_${g.main.id}`]: isCollapsed,
+                                    }))
+                                  }
+                                  className="w-full py-2 first:pt-0 hover:bg-slate-50/70 dark:hover:bg-slate-800/30 rounded-lg px-1 -mx-1 transition-colors text-left cursor-pointer"
+                                >
+                                  <div className="flex items-center justify-between gap-2 mb-1">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <span
+                                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                                        style={{ backgroundColor: g.color }}
+                                      />
+                                      <span className="text-[14.5px] font-semibold text-slate-900 dark:text-white truncate leading-tight">
+                                        {g.main.ten}
+                                      </span>
+                                      <span className="font-num text-[13px] text-slate-400 shrink-0 leading-tight">
+                                        {g.pctOfAssets.toFixed(1)}%
+                                      </span>
+                                    </div>
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                      <span className="font-num text-[14.5px] font-bold text-slate-900 dark:text-white leading-tight">
+                                        {fmtSignedInt(g.sum)}
+                                      </span>
+                                      <ChevronDown
+                                        className={`w-4 h-4 text-slate-400 transition-transform ${
+                                          !isCollapsed ? 'rotate-180' : ''
+                                        }`}
+                                      />
+                                    </div>
+                                  </div>
+                                  <div className="h-1 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                                    <div
+                                      className="h-full rounded-full"
+                                      style={{
+                                        width: `${
+                                          g.sum > 0
+                                            ? Math.max(3, g.pctOfAssets)
+                                            : 0
+                                        }%`,
+                                        backgroundColor: g.color,
+                                      }}
+                                    />
+                                  </div>
+                                </button>
 
-                  {/* Ranked Group & Account Breakdown Card */}
-                  <div className="lg:col-span-7 bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+                                {!isCollapsed && (
+                                  <div className="mb-1.5 rounded-xl bg-slate-50/80 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800/60 overflow-hidden">
+                                    {g.accs.map(
+                                      ({ acc, userBals, kvnd, hasAny }) => (
+                                        <div
+                                          key={acc.id}
+                                          className="px-3 py-1.5 flex items-center justify-between gap-2.5"
+                                        >
+                                          <div className="min-w-0">
+                                            <div className="text-[13.5px] font-semibold text-slate-800 dark:text-slate-100 truncate leading-tight">
+                                              {acc.ten}
+                                              {acc.trang_thai !== 'mo'
+                                                ? ' (đã đóng)'
+                                                : ''}
+                                            </div>
+                                            {userBals.length > 0 && (
+                                              <div className="text-[12.5px] text-slate-500 dark:text-slate-400 flex flex-wrap gap-x-2.5 leading-tight mt-0.5">
+                                                {userBals.map((ub) => (
+                                                  <span key={ub.userId}>
+                                                    {ub.userName}:{' '}
+                                                    <span className="font-num font-semibold">
+                                                      {fmtSignedInt(ub.nat)}
+                                                    </span>
+                                                  </span>
+                                                ))}
+                                              </div>
+                                            )}
+                                          </div>
+                                          <div className="text-right shrink-0">
+                                            {hasAny ? (
+                                              <span className="font-num text-[13.5px] font-bold text-slate-800 dark:text-slate-200 leading-tight">
+                                                {fmtSignedInt(kvnd)}
+                                              </span>
+                                            ) : (
+                                              <span className="text-[12.5px] text-slate-400">
+                                                Chưa phát sinh
+                                              </span>
+                                            )}
+                                          </div>
+                                        </div>
+                                      )
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Card 2: Công nợ (−) separate section when debts exist */}
+                {debtGroups.length > 0 && (
+                  <div className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
                     <div className="px-3.5 py-2 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
                       <h2 className="text-[14.5px] font-bold text-slate-900 dark:text-white">
-                        Chi tiết theo nhóm
+                        Công nợ (−)
                       </h2>
-                      <span className="text-[13px] text-slate-400 tabular-nums">
-                        T{mNum}/{yNum}
+                      <span className="font-num text-[14.5px] font-bold text-[#E53935] dark:text-[#FF6B6B]">
+                        {fmtSignedInt(displayDebtSigned)}
                       </span>
                     </div>
 
-                    {!assetGroupsWithMeta.length ? (
-                      <div className="p-8 text-center text-[15px] text-slate-500 dark:text-slate-400">
-                        Chưa có dữ liệu tài sản đến hết T{mNum}/{yNum}.
-                      </div>
-                    ) : (
-                      <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                        {assetGroupsWithMeta.map((g) => {
-                          const isCollapsed =
-                            expanded[`asset_${g.main.id}`] === false;
-                          return (
-                            <div key={g.main.id}>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setExpanded((prev) => ({
-                                    ...prev,
-                                    [`asset_${g.main.id}`]: isCollapsed,
-                                  }))
-                                }
-                                className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors text-left cursor-pointer"
-                              >
-                                <div className="flex items-center justify-between gap-2 mb-1">
-                                  <div className="flex items-center gap-2 min-w-0">
-                                    <span
-                                      className="w-2.5 h-2.5 rounded-full shrink-0"
-                                      style={{ backgroundColor: g.color }}
-                                    />
-                                    <span className="text-[14.5px] font-semibold text-slate-900 dark:text-white truncate leading-tight">
-                                      {g.main.ten}
-                                    </span>
-                                    <span className="font-num text-[13px] text-slate-400 shrink-0 leading-tight">
-                                      {g.isDebt
-                                        ? 'Nợ'
-                                        : `${g.pctOfAssets.toFixed(1)}%`}
-                                    </span>
-                                  </div>
-                                  <div className="flex items-center gap-1.5 shrink-0">
-                                    <span
-                                      className={`font-num text-[14.5px] font-bold leading-tight ${
-                                        g.sum < 0
-                                          ? 'text-[#E53935] dark:text-[#FF6B6B]'
-                                          : 'text-slate-900 dark:text-white'
-                                      }`}
-                                    >
-                                      {fmtSignedInt(g.sum)}
-                                    </span>
-                                    <ChevronDown
-                                      className={`w-4 h-4 text-slate-400 transition-transform ${
-                                        !isCollapsed ? 'rotate-180' : ''
-                                      }`}
-                                    />
-                                  </div>
+                    <div className="divide-y divide-slate-100 dark:divide-slate-800 px-3 sm:px-4">
+                      {debtGroups.map((g) => {
+                        const isCollapsed =
+                          expanded[`asset_${g.main.id}`] !== true;
+                        const debtBarPct =
+                          debtAbsTotal > 0 && g.sum < 0
+                            ? (Math.abs(g.sum) / debtAbsTotal) * 100
+                            : 0;
+                        return (
+                          <div key={g.main.id}>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpanded((prev) => ({
+                                  ...prev,
+                                  [`asset_${g.main.id}`]: isCollapsed,
+                                }))
+                              }
+                              className="w-full py-2 hover:bg-slate-50/70 dark:hover:bg-slate-800/30 rounded-lg px-1 -mx-1 transition-colors text-left cursor-pointer"
+                            >
+                              <div className="flex items-center justify-between gap-2 mb-1">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span
+                                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                                    style={{ backgroundColor: g.color }}
+                                  />
+                                  <span className="text-[14.5px] font-semibold text-slate-900 dark:text-white truncate leading-tight">
+                                    {g.main.ten}
+                                  </span>
+                                  <span className="font-num text-[13px] text-slate-400 shrink-0 leading-tight">
+                                    {g.sum < 0
+                                      ? `${g.pctOfDebt.toFixed(1)}%`
+                                      : g.sum > 0
+                                      ? 'Dư +'
+                                      : '0%'}
+                                  </span>
                                 </div>
-                                <div className="h-1 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                                  <div
-                                    className="h-full rounded-full"
-                                    style={{
-                                      width: `${
-                                        g.sum !== 0
-                                          ? Math.max(3, g.barPct)
-                                          : 0
-                                      }%`,
-                                      backgroundColor: g.color,
-                                    }}
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <span
+                                    className={`font-num text-[14.5px] font-bold leading-tight ${
+                                      g.sum < 0
+                                        ? 'text-[#E53935] dark:text-[#FF6B6B]'
+                                        : 'text-slate-900 dark:text-white'
+                                    }`}
+                                  >
+                                    {fmtSignedInt(g.sum)}
+                                  </span>
+                                  <ChevronDown
+                                    className={`w-4 h-4 text-slate-400 transition-transform ${
+                                      !isCollapsed ? 'rotate-180' : ''
+                                    }`}
                                   />
                                 </div>
-                              </button>
+                              </div>
+                              <div className="h-1 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                                <div
+                                  className="h-full rounded-full"
+                                  style={{
+                                    width: `${
+                                      g.sum < 0 ? Math.max(3, debtBarPct) : 0
+                                    }%`,
+                                    backgroundColor: g.color,
+                                  }}
+                                />
+                              </div>
+                            </button>
 
-                              {!isCollapsed && (
-                                <div className="bg-slate-50/70 dark:bg-slate-900/50 border-t border-slate-100 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800/60">
-                                  {g.accs.map(
-                                    ({ acc, userBals, kvnd, hasAny }) => (
-                                      <div
-                                        key={acc.id}
-                                        className="px-3.5 py-1.5 pl-8 flex items-center justify-between gap-2.5"
-                                      >
-                                        <div className="min-w-0">
-                                          <div className="text-[14px] font-semibold text-slate-800 dark:text-slate-100 truncate leading-tight">
-                                            {acc.ten}
-                                            {acc.trang_thai !== 'mo'
-                                              ? ' (đã đóng)'
-                                              : ''}
-                                          </div>
-                                          {userBals.length > 0 && (
-                                            <div className="text-[13px] text-slate-500 dark:text-slate-400 flex flex-wrap gap-x-2.5 leading-tight mt-0.5">
-                                              {userBals.map((ub) => (
-                                                <span key={ub.userId}>
-                                                  {ub.userName}:{' '}
-                                                  <span className="font-num font-semibold">
-                                                    {fmtSignedInt(ub.nat)}
-                                                  </span>
+                            {!isCollapsed && (
+                              <div className="mb-1.5 rounded-xl bg-slate-50/80 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800/60 overflow-hidden">
+                                {g.accs.map(
+                                  ({ acc, userBals, kvnd, hasAny }) => (
+                                    <div
+                                      key={acc.id}
+                                      className="px-3 py-1.5 flex items-center justify-between gap-2.5"
+                                    >
+                                      <div className="min-w-0">
+                                        <div className="text-[13.5px] font-semibold text-slate-800 dark:text-slate-100 truncate leading-tight">
+                                          {acc.ten}
+                                          {acc.trang_thai !== 'mo'
+                                            ? ' (đã đóng)'
+                                            : ''}
+                                        </div>
+                                        {userBals.length > 0 && (
+                                          <div className="text-[12.5px] text-slate-500 dark:text-slate-400 flex flex-wrap gap-x-2.5 leading-tight mt-0.5">
+                                            {userBals.map((ub) => (
+                                              <span key={ub.userId}>
+                                                {ub.userName}:{' '}
+                                                <span className="font-num font-semibold">
+                                                  {fmtSignedInt(ub.nat)}
                                                 </span>
-                                              ))}
-                                            </div>
-                                          )}
-                                        </div>
-                                        <div className="text-right shrink-0">
-                                          {hasAny ? (
-                                            <span
-                                              className={`font-num text-[14px] font-bold leading-tight ${
-                                                kvnd < 0
-                                                  ? 'text-[#E53935] dark:text-[#FF6B6B]'
-                                                  : 'text-slate-800 dark:text-slate-200'
-                                              }`}
-                                            >
-                                              {fmtSignedInt(kvnd)}
-                                            </span>
-                                          ) : (
-                                            <span className="text-[13px] text-slate-400">
-                                              Chưa phát sinh
-                                            </span>
-                                          )}
-                                        </div>
+                                              </span>
+                                            ))}
+                                          </div>
+                                        )}
                                       </div>
-                                    )
-                                  )}
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
+                                      <div className="text-right shrink-0">
+                                        {hasAny ? (
+                                          <span
+                                            className={`font-num text-[13.5px] font-bold leading-tight ${
+                                              kvnd < 0
+                                                ? 'text-[#E53935] dark:text-[#FF6B6B]'
+                                                : 'text-slate-800 dark:text-slate-200'
+                                            }`}
+                                          >
+                                            {fmtSignedInt(kvnd)}
+                                          </span>
+                                        ) : (
+                                          <span className="text-[12.5px] text-slate-400">
+                                            Chưa phát sinh
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
+                                  )
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
             )
           )}

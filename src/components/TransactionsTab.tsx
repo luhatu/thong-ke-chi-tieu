@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { BcNetData, BootData, QueueItem, Transaction } from '../types';
 import {
+  computeDynamicAxis,
   dayLabel,
   fmt,
   fmtInt,
@@ -48,34 +49,6 @@ interface TransactionsTabProps {
   onSelectTx: (tx: Transaction) => void;
   onQuickAddDate?: (ngay: string) => void;
   onGoAccounts?: () => void;
-}
-
-function niceAxisMax(rawMax: number): number {
-  if (!(rawMax > 0)) return 1000;
-  const exp = Math.floor(Math.log10(rawMax));
-  const base = Math.pow(10, exp);
-  const frac = rawMax / base;
-  const niceFrac =
-    frac <= 1.2
-      ? 1.2
-      : frac <= 1.5
-      ? 1.5
-      : frac <= 2
-      ? 2
-      : frac <= 2.5
-      ? 2.5
-      : frac <= 3
-      ? 3
-      : frac <= 4
-      ? 4
-      : frac <= 5
-      ? 5
-      : frac <= 6
-      ? 6
-      : frac <= 8
-      ? 8
-      : 10;
-  return niceFrac * base;
 }
 
 function splitTwoLines(name: string): [string, string] {
@@ -406,8 +379,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
       }
       return { ym, pos: r1(vao), neg: r1(ra) };
     });
-    const rawMax = Math.max(...bars.map((b) => Math.max(b.pos, b.neg)), 0);
-    return { bars, axisMax: niceAxisMax(rawMax) };
+    return { bars, axis: computeDynamicAxis(bars) };
   }, [months6, allTxs, D.cn, D.me.id, who]);
 
   // Full-History Group Chart Data (Theo tài khoản)
@@ -443,8 +415,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
         lines: splitTwoLines(m.ten),
       };
     });
-    const rawMax = Math.max(...bars.map((b) => Math.max(b.pos, b.neg)), 0);
-    return { bars, axisMax: niceAxisMax(rawMax) };
+    return { bars };
   }, [mainGroups, allAccs, allTxs, D, who]);
 
   const maxGroupWindowStart = Math.max(0, groupChartAll.bars.length - 7);
@@ -456,6 +427,11 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
     () =>
       groupChartAll.bars.slice(groupWindowStart, groupWindowStart + 7),
     [groupChartAll.bars, groupWindowStart]
+  );
+
+  const groupAxis = useMemo(
+    () => computeDynamicAxis(visibleGroupBars),
+    [visibleGroupBars]
   );
 
   const selectedGroupBar = useMemo(
@@ -752,8 +728,20 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
     };
   };
 
-  const monthHalfTick = Math.round(monthChartData.axisMax / 2);
-  const groupHalfTick = Math.round(groupChartAll.axisMax / 2);
+  const monthAxis = monthChartData.axis;
+  const monthShowPosHalf = monthAxis.posRatio >= 0.3;
+  const monthShowNegHalf = monthAxis.negRatio >= 0.3;
+  const monthPosTopTight =
+    monthAxis.posRatio > 0 && monthAxis.posRatio < 0.14;
+  const monthNegBotTight =
+    monthAxis.negRatio > 0 && monthAxis.negRatio < 0.14;
+
+  const groupShowPosHalf = groupAxis.posRatio >= 0.3;
+  const groupShowNegHalf = groupAxis.negRatio >= 0.3;
+  const groupPosTopTight =
+    groupAxis.posRatio > 0 && groupAxis.posRatio < 0.14;
+  const groupNegBotTight =
+    groupAxis.negRatio > 0 && groupAxis.negRatio < 0.14;
 
   return (
     <div className="flex flex-col h-full">
@@ -994,31 +982,103 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
 
                   {/* Y-Axis + 6 Clickable Month Columns */}
                   <div className="flex-1 min-w-0 flex items-start">
-                    <div className="relative w-11 sm:w-14 shrink-0 mr-1.5 mt-5 h-[146px] sm:h-[164px] font-num text-[11px] sm:text-[12px] text-slate-400 leading-none pointer-events-none select-none">
-                      <span className="absolute right-0 top-0 whitespace-nowrap">
-                        +{fmtInt(monthChartData.axisMax)}
-                      </span>
-                      <span className="absolute right-0 top-1/4 -translate-y-1/2 whitespace-nowrap">
-                        +{fmtInt(monthHalfTick)}
-                      </span>
-                      <span className="absolute right-0 top-1/2 -translate-y-1/2 font-semibold text-slate-500 whitespace-nowrap">
+                    <div className="relative w-11 sm:w-14 shrink-0 mr-1.5 mt-5 h-[132px] sm:h-[148px] font-num text-[11px] sm:text-[12px] text-slate-400 leading-none pointer-events-none select-none">
+                      {monthAxis.posRatio > 0 && (
+                        <span
+                          className={`absolute right-0 whitespace-nowrap ${
+                            monthPosTopTight ? 'bottom-full mb-0.5' : 'top-0'
+                          }`}
+                        >
+                          +{fmtInt(monthAxis.posMax)}
+                        </span>
+                      )}
+                      {monthShowPosHalf && (
+                        <span
+                          className="absolute right-0 -translate-y-1/2 whitespace-nowrap"
+                          style={{
+                            top: `${(monthAxis.posRatio / 2) * 100}%`,
+                          }}
+                        >
+                          +{fmtInt(monthAxis.posHalfTick)}
+                        </span>
+                      )}
+                      <span
+                        className={`absolute right-0 font-semibold text-slate-500 whitespace-nowrap ${
+                          monthAxis.posRatio === 0
+                            ? 'top-0'
+                            : monthAxis.negRatio === 0
+                            ? 'bottom-0'
+                            : '-translate-y-1/2'
+                        }`}
+                        style={
+                          monthAxis.posRatio > 0 && monthAxis.negRatio > 0
+                            ? { top: `${monthAxis.posRatio * 100}%` }
+                            : undefined
+                        }
+                      >
                         0
                       </span>
-                      <span className="absolute right-0 top-3/4 -translate-y-1/2 whitespace-nowrap">
-                        −{fmtInt(monthHalfTick)}
-                      </span>
-                      <span className="absolute right-0 bottom-0 whitespace-nowrap">
-                        −{fmtInt(monthChartData.axisMax)}
-                      </span>
+                      {monthShowNegHalf && (
+                        <span
+                          className="absolute right-0 -translate-y-1/2 whitespace-nowrap"
+                          style={{
+                            top: `${
+                              (monthAxis.posRatio + monthAxis.negRatio / 2) *
+                              100
+                            }%`,
+                          }}
+                        >
+                          −{fmtInt(monthAxis.negHalfTick)}
+                        </span>
+                      )}
+                      {monthAxis.negRatio > 0 && (
+                        <span
+                          className={`absolute right-0 whitespace-nowrap ${
+                            monthNegBotTight ? 'top-full mt-0.5' : 'bottom-0'
+                          }`}
+                        >
+                          −{fmtInt(monthAxis.negMax)}
+                        </span>
+                      )}
                     </div>
 
                     <div className="flex-1 min-w-0 relative">
-                      {/* Horizontal Grid Lines (exact 0/25/50/75/100% alignment) */}
-                      <div className="absolute inset-x-0 top-5 h-[146px] sm:h-[164px] pointer-events-none">
+                      {/* Horizontal Grid Lines (dynamic 0-axis alignment) */}
+                      <div className="absolute inset-x-0 top-5 h-[132px] sm:h-[148px] pointer-events-none">
                         <div className="absolute inset-x-0 top-0 border-t border-slate-100 dark:border-slate-800/80" />
-                        <div className="absolute inset-x-0 top-1/4 border-t border-dashed border-slate-100 dark:border-slate-800/80" />
-                        <div className="absolute inset-x-0 top-1/2 border-t border-slate-300 dark:border-slate-600" />
-                        <div className="absolute inset-x-0 top-3/4 border-t border-dashed border-slate-100 dark:border-slate-800/80" />
+                        {monthShowPosHalf && (
+                          <div
+                            className="absolute inset-x-0 border-t border-dashed border-slate-100 dark:border-slate-800/80"
+                            style={{
+                              top: `${(monthAxis.posRatio / 2) * 100}%`,
+                            }}
+                          />
+                        )}
+                        <div
+                          className={`absolute inset-x-0 border-t border-slate-300 dark:border-slate-600 ${
+                            monthAxis.posRatio === 0
+                              ? 'top-0'
+                              : monthAxis.negRatio === 0
+                              ? 'bottom-0'
+                              : ''
+                          }`}
+                          style={
+                            monthAxis.posRatio > 0 && monthAxis.negRatio > 0
+                              ? { top: `${monthAxis.posRatio * 100}%` }
+                              : undefined
+                          }
+                        />
+                        {monthShowNegHalf && (
+                          <div
+                            className="absolute inset-x-0 border-t border-dashed border-slate-100 dark:border-slate-800/80"
+                            style={{
+                              top: `${
+                                (monthAxis.posRatio + monthAxis.negRatio / 2) *
+                                100
+                              }%`,
+                            }}
+                          />
+                        )}
                         <div className="absolute inset-x-0 bottom-0 border-t border-slate-100 dark:border-slate-800/80" />
                       </div>
 
@@ -1027,12 +1087,12 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                         {monthChartData.bars.map((b, idx) => {
                           const isSel = b.ym === month;
                           const posH =
-                            monthChartData.axisMax > 0
-                              ? Math.min(100, (b.pos / monthChartData.axisMax) * 100)
+                            monthAxis.posMax > 0
+                              ? Math.min(100, (b.pos / monthAxis.posMax) * 100)
                               : 0;
                           const negH =
-                            monthChartData.axisMax > 0
-                              ? Math.min(100, (b.neg / monthChartData.axisMax) * 100)
+                            monthAxis.negMax > 0
+                              ? Math.min(100, (b.neg / monthAxis.negMax) * 100)
                               : 0;
                           const posBarH = b.pos > 0 ? Math.max(3, posH) : 0;
                           const negBarH = b.neg > 0 ? Math.max(3, negH) : 0;
@@ -1056,8 +1116,13 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                                   : 'hover:bg-slate-50/90 dark:hover:bg-slate-800/40'
                               }`}
                             >
-                              <div className="w-full h-[146px] sm:h-[164px] mb-5 flex flex-col items-center">
-                                <div className="relative w-full flex-1 flex items-end justify-center px-2 sm:px-3.5">
+                              <div className="w-full h-[132px] sm:h-[148px] mb-5 flex flex-col items-center">
+                                <div
+                                  className="relative w-full flex items-end justify-center px-2 sm:px-3.5"
+                                  style={{
+                                    height: `${monthAxis.posRatio * 100}%`,
+                                  }}
+                                >
                                   {isSel && (
                                     <span
                                       style={{ bottom: `${posBarH}%` }}
@@ -1072,13 +1137,24 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                                   )}
                                   <div
                                     className="w-full max-w-[24px] rounded-t-sm bg-[#10B981] transition-all duration-200"
-                                    style={{ height: `${posBarH}%` }}
+                                    style={{
+                                      height: `${posBarH}%`,
+                                      minHeight: b.pos > 0 ? '2px' : undefined,
+                                    }}
                                   />
                                 </div>
-                                <div className="relative w-full flex-1 flex items-start justify-center px-2 sm:px-3.5">
+                                <div
+                                  className="relative w-full flex items-start justify-center px-2 sm:px-3.5"
+                                  style={{
+                                    height: `${monthAxis.negRatio * 100}%`,
+                                  }}
+                                >
                                   <div
                                     className="w-full max-w-[24px] rounded-b-sm bg-[#EF5350] transition-all duration-200"
-                                    style={{ height: `${negBarH}%` }}
+                                    style={{
+                                      height: `${negBarH}%`,
+                                      minHeight: b.neg > 0 ? '2px' : undefined,
+                                    }}
                                   />
                                   {isSel && (
                                     <span
@@ -1229,31 +1305,104 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
 
                     {/* Y-Axis + 7 Clickable Account Group Columns */}
                     <div className="flex-1 min-w-0 flex items-start">
-                      <div className="relative w-[54px] sm:w-16 shrink-0 mr-1.5 mt-5 h-[146px] sm:h-[164px] font-num text-[11px] sm:text-[12px] text-slate-400 leading-none pointer-events-none select-none">
-                        <span className="absolute right-0 top-0 whitespace-nowrap">
-                          +{fmtInt(groupChartAll.axisMax)}
-                        </span>
-                        <span className="absolute right-0 top-1/4 -translate-y-1/2 whitespace-nowrap">
-                          +{fmtInt(groupHalfTick)}
-                        </span>
-                        <span className="absolute right-0 top-1/2 -translate-y-1/2 font-semibold text-slate-500 whitespace-nowrap">
+                      <div className="relative w-[54px] sm:w-16 shrink-0 mr-1.5 mt-5 h-[132px] sm:h-[148px] font-num text-[11px] sm:text-[12px] text-slate-400 leading-none pointer-events-none select-none">
+                        {groupAxis.posRatio > 0 && (
+                          <span
+                            className={`absolute right-0 whitespace-nowrap ${
+                              groupPosTopTight ? 'bottom-full mb-0.5' : 'top-0'
+                            }`}
+                          >
+                            +{fmtInt(groupAxis.posMax)}
+                          </span>
+                        )}
+                        {groupShowPosHalf && (
+                          <span
+                            className="absolute right-0 -translate-y-1/2 whitespace-nowrap"
+                            style={{
+                              top: `${(groupAxis.posRatio / 2) * 100}%`,
+                            }}
+                          >
+                            +{fmtInt(groupAxis.posHalfTick)}
+                          </span>
+                        )}
+                        <span
+                          className={`absolute right-0 font-semibold text-slate-500 whitespace-nowrap ${
+                            groupAxis.posRatio === 0
+                              ? 'top-0'
+                              : groupAxis.negRatio === 0
+                              ? 'bottom-0'
+                              : '-translate-y-1/2'
+                          }`}
+                          style={
+                            groupAxis.posRatio > 0 && groupAxis.negRatio > 0
+                              ? { top: `${groupAxis.posRatio * 100}%` }
+                              : undefined
+                          }
+                        >
                           0
                         </span>
-                        <span className="absolute right-0 top-3/4 -translate-y-1/2 whitespace-nowrap">
-                          −{fmtInt(groupHalfTick)}
-                        </span>
-                        <span className="absolute right-0 bottom-0 whitespace-nowrap">
-                          −{fmtInt(groupChartAll.axisMax)}
-                        </span>
+                        {groupShowNegHalf && (
+                          <span
+                            className="absolute right-0 -translate-y-1/2 whitespace-nowrap"
+                            style={{
+                              top: `${
+                                (groupAxis.posRatio + groupAxis.negRatio / 2) *
+                                100
+                              }%`,
+                            }}
+                          >
+                            −{fmtInt(groupAxis.negHalfTick)}
+                          </span>
+                        )}
+                        {groupAxis.negRatio > 0 && (
+                          <span
+                            className={`absolute right-0 whitespace-nowrap ${
+                              groupNegBotTight ? 'top-full mt-0.5' : 'bottom-0'
+                            }`}
+                          >
+                            −{fmtInt(groupAxis.negMax)}
+                          </span>
+                        )}
                       </div>
 
                       <div className="flex-1 min-w-0 relative">
-                        {/* Horizontal Grid Lines (exact 0/25/50/75/100% alignment) */}
-                        <div className="absolute inset-x-0 top-5 h-[146px] sm:h-[164px] pointer-events-none">
+                        {/* Horizontal Grid Lines (dynamic 0-axis alignment) */}
+                        <div className="absolute inset-x-0 top-5 h-[132px] sm:h-[148px] pointer-events-none">
                           <div className="absolute inset-x-0 top-0 border-t border-slate-100 dark:border-slate-800/80" />
-                          <div className="absolute inset-x-0 top-1/4 border-t border-dashed border-slate-100 dark:border-slate-800/80" />
-                          <div className="absolute inset-x-0 top-1/2 border-t border-slate-300 dark:border-slate-600" />
-                          <div className="absolute inset-x-0 top-3/4 border-t border-dashed border-slate-100 dark:border-slate-800/80" />
+                          {groupShowPosHalf && (
+                            <div
+                              className="absolute inset-x-0 border-t border-dashed border-slate-100 dark:border-slate-800/80"
+                              style={{
+                                top: `${(groupAxis.posRatio / 2) * 100}%`,
+                              }}
+                            />
+                          )}
+                          <div
+                            className={`absolute inset-x-0 border-t border-slate-300 dark:border-slate-600 ${
+                              groupAxis.posRatio === 0
+                                ? 'top-0'
+                                : groupAxis.negRatio === 0
+                                ? 'bottom-0'
+                                : ''
+                            }`}
+                            style={
+                              groupAxis.posRatio > 0 && groupAxis.negRatio > 0
+                                ? { top: `${groupAxis.posRatio * 100}%` }
+                                : undefined
+                            }
+                          />
+                          {groupShowNegHalf && (
+                            <div
+                              className="absolute inset-x-0 border-t border-dashed border-slate-100 dark:border-slate-800/80"
+                              style={{
+                                top: `${
+                                  (groupAxis.posRatio +
+                                    groupAxis.negRatio / 2) *
+                                  100
+                                }%`,
+                              }}
+                            />
+                          )}
                           <div className="absolute inset-x-0 bottom-0 border-t border-slate-100 dark:border-slate-800/80" />
                         </div>
 
@@ -1270,17 +1419,17 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                           {visibleGroupBars.map((b, idx) => {
                             const isSel = b.group.id === selectedGroupId;
                             const posH =
-                              groupChartAll.axisMax > 0
+                              groupAxis.posMax > 0
                                 ? Math.min(
                                     100,
-                                    (b.pos / groupChartAll.axisMax) * 100
+                                    (b.pos / groupAxis.posMax) * 100
                                   )
                                 : 0;
                             const negH =
-                              groupChartAll.axisMax > 0
+                              groupAxis.negMax > 0
                                 ? Math.min(
                                     100,
-                                    (b.neg / groupChartAll.axisMax) * 100
+                                    (b.neg / groupAxis.negMax) * 100
                                   )
                                 : 0;
                             const posBarH = b.pos > 0 ? Math.max(3, posH) : 0;
@@ -1305,8 +1454,13 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                                     : 'hover:bg-slate-50/90 dark:hover:bg-slate-800/40'
                                 }`}
                               >
-                                <div className="w-full h-[146px] sm:h-[164px] mb-5 flex flex-col items-center">
-                                  <div className="relative w-full flex-1 flex items-end justify-center px-1 sm:px-3">
+                                <div className="w-full h-[132px] sm:h-[148px] mb-5 flex flex-col items-center">
+                                  <div
+                                    className="relative w-full flex items-end justify-center px-1 sm:px-3"
+                                    style={{
+                                      height: `${groupAxis.posRatio * 100}%`,
+                                    }}
+                                  >
                                     {isSel && (
                                       <span
                                         style={{ bottom: `${posBarH}%` }}
@@ -1321,13 +1475,24 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                                     )}
                                     <div
                                       className="w-full max-w-[22px] rounded-t-sm bg-[#2563EB] transition-all duration-200"
-                                      style={{ height: `${posBarH}%` }}
+                                      style={{
+                                        height: `${posBarH}%`,
+                                        minHeight: b.pos > 0 ? '2px' : undefined,
+                                      }}
                                     />
                                   </div>
-                                  <div className="relative w-full flex-1 flex items-start justify-center px-1 sm:px-3">
+                                  <div
+                                    className="relative w-full flex items-start justify-center px-1 sm:px-3"
+                                    style={{
+                                      height: `${groupAxis.negRatio * 100}%`,
+                                    }}
+                                  >
                                     <div
                                       className="w-full max-w-[22px] rounded-b-sm bg-[#F97316] transition-all duration-200"
-                                      style={{ height: `${negBarH}%` }}
+                                      style={{
+                                        height: `${negBarH}%`,
+                                        minHeight: b.neg > 0 ? '2px' : undefined,
+                                      }}
                                     />
                                     {isSel && (
                                       <span

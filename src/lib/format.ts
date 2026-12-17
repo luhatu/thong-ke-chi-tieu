@@ -72,3 +72,76 @@ export function monthEndDate(ym: string): string {
   const [y, m] = ym.split('-').map(Number);
   return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
 }
+
+export interface DynamicAxis {
+  posMax: number;
+  negMax: number;
+  posRatio: number;
+  negRatio: number;
+  posHalfTick: number;
+  negHalfTick: number;
+}
+
+export function niceAxisMax(rawMax: number): number {
+  if (!(rawMax > 0)) return 1000;
+  if (rawMax < 2) return 2;
+  const exp = Math.floor(Math.log10(rawMax));
+  const base = Math.pow(10, exp);
+  const frac = rawMax / base;
+  const niceFrac =
+    frac <= 1.2
+      ? 1.2
+      : frac <= 1.5
+      ? 1.5
+      : frac <= 2
+      ? 2
+      : frac <= 2.5
+      ? 2.5
+      : frac <= 3
+      ? 3
+      : frac <= 4
+      ? 4
+      : frac <= 5
+      ? 5
+      : frac <= 6
+      ? 6
+      : frac <= 7
+      ? 7
+      : frac <= 8
+      ? 8
+      : frac <= 9
+      ? 9
+      : 10;
+  return niceFrac * base;
+}
+
+export function computeDynamicAxis(
+  bars: { pos: number; neg: number }[]
+): DynamicAxis {
+  const rawPosMax = Math.max(...bars.map((b) => b.pos), 0);
+  const rawNegMax = Math.max(...bars.map((b) => b.neg), 0);
+
+  if (!(rawPosMax > 0) && !(rawNegMax > 0)) {
+    return {
+      posMax: 1000,
+      negMax: 1000,
+      posRatio: 0.5,
+      negRatio: 0.5,
+      posHalfTick: 500,
+      negHalfTick: 500,
+    };
+  }
+
+  const posMax = rawPosMax > 0 ? niceAxisMax(rawPosMax) : 0;
+  const negMax = rawNegMax > 0 ? niceAxisMax(rawNegMax) : 0;
+  const total = posMax + negMax;
+
+  return {
+    posMax,
+    negMax,
+    posRatio: total > 0 ? posMax / total : 0.5,
+    negRatio: total > 0 ? negMax / total : 0.5,
+    posHalfTick: Math.round(posMax / 2),
+    negHalfTick: Math.round(negMax / 2),
+  };
+}
