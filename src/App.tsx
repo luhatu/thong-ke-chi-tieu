@@ -1088,6 +1088,10 @@ function AppInner() {
         onSaveNew={handleSaveNewTx}
         onSaveEdit={handleSaveEditTx}
         onDeleteTx={handleDeleteTx}
+        onDuplicateTx={(dupPreset) => {
+          setEditingTx(null);
+          setTxPreset(dupPreset);
+        }}
         onCancelInternalTransfer={async (cnId) => {
           setTxModalOpen(false);
           setEditingTx(null);

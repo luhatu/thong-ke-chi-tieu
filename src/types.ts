@@ -166,4 +166,6 @@ export interface DraftPreset {
   note?: string;
   cs?: string;
   cnId?: string;
+  partnerId?: string;
+  isDuplicate?: boolean;
 }

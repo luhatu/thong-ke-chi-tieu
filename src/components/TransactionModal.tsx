@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -6,6 +6,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Trash2,
   X,
 } from 'lucide-react';
@@ -64,6 +65,7 @@ interface TransactionModalProps {
   ) => void;
   onSaveEdit: (tx: Transaction, patch: Record<string, any>) => void;
   onDeleteTx: (tx: Transaction) => void;
+  onDuplicateTx?: (preset: DraftPreset) => void;
   onCancelInternalTransfer: (cnId: string) => void;
   onConfirmPendingTransfer?: (cnId: string, denTaiKhoanId: string) => void;
 }
@@ -81,6 +83,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   onSaveNew,
   onSaveEdit,
   onDeleteTx,
+  onDuplicateTx,
   onCancelInternalTransfer,
   onConfirmPendingTransfer,
 }) => {
@@ -102,14 +105,41 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const mainGroups = useMemo(() => mainsTk(D), [D]);
   const otherUsers = useMemo(() => others(D), [D]);
 
+  // Remember per-mode selections while the modal is open so switching tabs never loses entered fields
+  const modeDmRef = useRef<{ chi?: string; thu?: string }>({});
+  const modeToRef = useRef<string>('');
+  const lastRealAccRef = useRef<string>('');
+
+  const defaultDmForMode = (m: 'chi' | 'thu') => {
+    const L = lastUsed[m] || {};
+    const tops = topCats(D, m);
+    return (
+      (L.dm && catOk(D, L.dm, m) ? L.dm : '') ||
+      tops.find((d) => m === 'thu' && d.id === 'c_thu_luong')?.id ||
+      tops[0]?.id ||
+      ''
+    );
+  };
+
+  const defaultAccForMode = (m: 'chi' | 'thu' | 'chuyen') => {
+    const L = lastUsed[m] || {};
+    return openAccs.some((a) => a.id === L.acc) ? L.acc! : defAcc(D);
+  };
+
   const initDefaultsForMode = (
     m: 'chi' | 'thu' | 'chuyen',
     p?: DraftPreset | null
   ) => {
-    const L = lastUsed[m] || {};
-    const defaultA = openAccs.some((a) => a.id === L.acc) ? L.acc! : defAcc(D);
+    const defaultA = defaultAccForMode(m);
     const chosenAcc = p?.acc || defaultA;
     setAcc(chosenAcc);
+    if (!chosenAcc.startsWith('from_u:') && openAccs.some((a) => a.id === chosenAcc)) {
+      lastRealAccRef.current = chosenAcc;
+    } else if (p?.to && !p.to.startsWith('u:') && openAccs.some((a) => a.id === p.to)) {
+      lastRealAccRef.current = p.to;
+    } else {
+      lastRealAccRef.current = defaultA;
+    }
 
     if (m === 'chuyen') {
       const firstAcc = openAccs[0]?.id || '';
@@ -118,7 +148,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         const validTo =
           candidateTo && !candidateTo.startsWith('u:') ? candidateTo : firstAcc;
         setTo(validTo);
+        modeToRef.current = validTo;
       } else {
+        const L = lastUsed.chuyen || {};
         const candidateTo = p?.to || L.to || '';
         const validTo =
           candidateTo &&
@@ -128,24 +160,23 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             ? candidateTo
             : openAccs.find((a) => a.id !== chosenAcc)?.id || '';
         setTo(validTo);
+        modeToRef.current = validTo;
       }
       setDm('');
+      modeDmRef.current = {};
     } else {
-      const tops = topCats(D, m);
-      const defDm =
-        (L.dm && catOk(D, L.dm, m) ? L.dm : '') ||
-        tops.find((d) => m === 'thu' && d.id === 'c_thu_luong')?.id ||
-        tops[0]?.id ||
-        '';
-      setDm(p?.dm || defDm);
+      const chosenDm = p?.dm || defaultDmForMode(m);
+      setDm(chosenDm);
+      modeDmRef.current = { [m]: chosenDm };
       setTo('');
+      modeToRef.current = '';
     }
     const d = p?.ngay || today();
     setNgay(d);
     setCalMonth(d.slice(0, 7));
     setAmt(p?.amt || '');
     setNote(p?.note || '');
-    setPartnerId('');
+    setPartnerId(p?.partnerId || '');
     setInitialPartnerId('');
     setSkipNotify(true);
   };
@@ -292,11 +323,70 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   for (let d = 1; d <= calDaysInMonth; d++) calCells.push(d);
 
   const handleModeSwitch = (m: 'chi' | 'thu' | 'chuyen') => {
-    if (editingTx) return;
+    if (editingTx || m === mode) return;
+
+    // Save current mode's choices before switching
+    if (mode === 'chi' || mode === 'thu') {
+      if (dm) modeDmRef.current[mode] = dm;
+    } else if (mode === 'chuyen' && to) {
+      modeToRef.current = to;
+    }
+    if (acc && !acc.startsWith('from_u:') && openAccs.some((a) => a.id === acc)) {
+      lastRealAccRef.current = acc;
+    }
+
+    // Preserve amount, date, note, partnerId, and real account across tabs
+    const preservedAcc =
+      acc && !acc.startsWith('from_u:') && openAccs.some((a) => a.id === acc)
+        ? acc
+        : lastRealAccRef.current &&
+          openAccs.some((a) => a.id === lastRealAccRef.current)
+        ? lastRealAccRef.current
+        : defaultAccForMode(m);
+
+    setAcc(preservedAcc);
+    lastRealAccRef.current = preservedAcc;
+
+    if (m === 'chuyen') {
+      const L = lastUsed.chuyen || {};
+      const candidateTo = modeToRef.current || L.to || '';
+      const validTo =
+        candidateTo &&
+        candidateTo !== preservedAcc &&
+        (candidateTo.startsWith('u:') ||
+          openAccs.some((a) => a.id === candidateTo))
+          ? candidateTo
+          : openAccs.find((a) => a.id !== preservedAcc)?.id || '';
+      setTo(validTo);
+      modeToRef.current = validTo;
+    } else {
+      const rememberedDm = modeDmRef.current[m];
+      const nextDm =
+        rememberedDm && catOk(D, rememberedDm, m)
+          ? rememberedDm
+          : defaultDmForMode(m);
+      setDm(nextDm);
+      modeDmRef.current[m] = nextDm;
+    }
+
     setMode(m);
     setPicker(null);
     setErr('');
-    initDefaultsForMode(m, null);
+  };
+
+  const handleDuplicate = () => {
+    if (!onDuplicateTx || !editingTx) return;
+    onDuplicateTx({
+      mode,
+      ngay,
+      acc,
+      dm: mode === 'chuyen' ? '' : dm,
+      to: mode === 'chuyen' ? to : '',
+      amt: amt || String(editingTx.so_tien_nguyen_te),
+      note: note.trim(),
+      partnerId: mode === 'chuyen' ? '' : partnerId || undefined,
+      isDuplicate: true,
+    });
   };
 
   const handleSave = (e: React.FormEvent) => {
@@ -422,11 +512,11 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Grab Handle & Header */}
-        <div className="sm:hidden flex justify-center pt-2.5 pb-1">
-          <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700" />
+        <div className="sm:hidden flex justify-center pt-1.5 pb-0.5">
+          <div className="w-9 h-1 rounded-full bg-slate-300 dark:bg-slate-700" />
         </div>
-        <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 dark:border-slate-800">
-          <h2 className="text-base font-bold text-slate-900 dark:text-white">
+        <div className="flex items-center justify-between px-3.5 py-2 border-b border-slate-100 dark:border-slate-800">
+          <h2 className="text-[15px] font-bold text-slate-900 dark:text-white">
             {isReadOnly
               ? 'Chi tiết giao dịch'
               : editingTx
@@ -441,7 +531,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Đóng"
-            className="w-9 h-9 rounded-full flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            className="w-8 h-8 rounded-full flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -529,8 +619,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         ) : (
           <form onSubmit={handleSave} className="flex-1 flex flex-col min-h-0 overflow-x-hidden">
             {/* Money Manager 3-type Tabs */}
-            <div className="px-4 pt-3 pb-2">
-              <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-900">
+            <div className="px-3.5 pt-2 pb-1.5">
+              <div className="grid grid-cols-[1fr_1fr_1.28fr] gap-1 p-0.5 rounded-xl bg-slate-100 dark:bg-slate-900">
                 {(
                   [
                     ['thu', 'Thu nhập', 'text-[#2563EB] dark:text-[#60A5FA]'],
@@ -550,7 +640,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                       type="button"
                       disabled={disabled}
                       onClick={() => handleModeSwitch(m)}
-                      className={`h-9 px-1 rounded-lg text-[13px] font-semibold whitespace-nowrap transition-all cursor-pointer ${
+                      className={`h-8 px-1.5 rounded-lg text-[12.5px] sm:text-[13px] font-semibold whitespace-nowrap transition-all cursor-pointer ${
                         active
                           ? `bg-white dark:bg-[#182026] shadow-xs ${activeText}`
                           : 'text-slate-500 dark:text-slate-400'
@@ -564,19 +654,27 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
 
               {/* Quick direction switcher for internal / family transfers */}
               {mode === 'chuyen' && !editingTx && otherUsers.length > 0 && (
-                <div className="mt-2 grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-900">
+                <div className="mt-1.5 grid grid-cols-[0.86fr_1.18fr_0.96fr] gap-1 p-0.5 rounded-xl bg-slate-100 dark:bg-slate-900">
                   <button
                     type="button"
                     onClick={() => {
                       const defId = openAccs[0]?.id || '';
-                      const nextAcc = isReceiveFromUser ? defId : acc;
+                      const nextAcc = isReceiveFromUser
+                        ? lastRealAccRef.current &&
+                          openAccs.some((a) => a.id === lastRealAccRef.current)
+                          ? lastRealAccRef.current
+                          : defId
+                        : acc;
                       setAcc(nextAcc);
+                      if (nextAcc) lastRealAccRef.current = nextAcc;
                       if (to.startsWith('u:') || to === nextAcc || !to) {
-                        setTo(openAccs.find((a) => a.id !== nextAcc)?.id || '');
+                        const nextTo = openAccs.find((a) => a.id !== nextAcc)?.id || '';
+                        setTo(nextTo);
+                        modeToRef.current = nextTo;
                       }
                       setPicker(null);
                     }}
-                    className={`h-9 rounded-lg text-[13px] font-semibold transition-all cursor-pointer truncate px-1 ${
+                    className={`h-8 rounded-lg text-[12px] sm:text-[13px] font-semibold transition-all cursor-pointer whitespace-nowrap px-1 ${
                       !isReceiveFromUser && !targetUser
                         ? 'bg-white dark:bg-[#182026] text-slate-900 dark:text-white shadow-xs'
                         : 'text-slate-500 dark:text-slate-400'
@@ -589,12 +687,19 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     onClick={() => {
                       const defId = openAccs[0]?.id || '';
                       if (isReceiveFromUser || !selectedAcc) {
-                        setAcc(defId);
+                        const nextAcc =
+                          lastRealAccRef.current &&
+                          openAccs.some((a) => a.id === lastRealAccRef.current)
+                            ? lastRealAccRef.current
+                            : defId;
+                        setAcc(nextAcc);
                       }
-                      setTo('u:' + otherUsers[0].id);
+                      const nextTo = 'u:' + otherUsers[0].id;
+                      setTo(nextTo);
+                      modeToRef.current = nextTo;
                       setPicker(otherUsers.length > 1 ? 'to' : null);
                     }}
-                    className={`h-9 rounded-lg text-[13px] font-semibold transition-all cursor-pointer truncate px-1 ${
+                    className={`h-8 rounded-lg text-[12px] sm:text-[13px] font-semibold transition-all cursor-pointer whitespace-nowrap truncate px-1 ${
                       !isReceiveFromUser && !!targetUser
                         ? 'bg-teal-700 text-white shadow-xs'
                         : 'text-slate-500 dark:text-slate-400'
@@ -608,13 +713,22 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     type="button"
                     onClick={() => {
                       const defId = openAccs[0]?.id || '';
+                      if (acc && !acc.startsWith('from_u:') && openAccs.some((a) => a.id === acc)) {
+                        lastRealAccRef.current = acc;
+                      }
                       setAcc('from_u:' + otherUsers[0].id);
                       if (!to || to.startsWith('u:')) {
-                        setTo(defId);
+                        const nextTo =
+                          lastRealAccRef.current &&
+                          openAccs.some((a) => a.id === lastRealAccRef.current)
+                            ? lastRealAccRef.current
+                            : defId;
+                        setTo(nextTo);
+                        modeToRef.current = nextTo;
                       }
                       setPicker(otherUsers.length > 1 ? 'acc' : null);
                     }}
-                    className={`h-9 rounded-lg text-[13px] font-semibold transition-all cursor-pointer truncate px-1 ${
+                    className={`h-8 rounded-lg text-[12px] sm:text-[13px] font-semibold transition-all cursor-pointer whitespace-nowrap truncate px-1 ${
                       isReceiveFromUser
                         ? 'bg-teal-700 text-white shadow-xs'
                         : 'text-slate-500 dark:text-slate-400'
@@ -622,75 +736,78 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   >
                     {otherUsers.length === 1
                       ? `Nhận từ ${otherUsers[0].ten}`
-                      : 'Nhận từ thành viên'}
+                      : 'Nhận thành viên'}
                   </button>
+                </div>
+              )}
+
+              {!editingTx && preset?.isDuplicate && (
+                <div className="mt-1.5 px-2.5 py-1 rounded-lg bg-sky-50 dark:bg-sky-950/40 border border-sky-200/80 dark:border-sky-800/70 text-[12px] font-medium text-sky-800 dark:text-sky-200 flex items-center gap-1.5">
+                  <Copy className="w-3.5 h-3.5 shrink-0" />
+                  <span>Bản sao mới — sửa số tiền hoặc ngày rồi bấm Lưu</span>
                 </div>
               )}
             </div>
 
             {/* Scrollable Body */}
-            <div className="flex-1 overflow-y-auto overflow-x-hidden px-4 py-1.5 space-y-1.5">
+            <div className="flex-1 overflow-y-auto overflow-x-hidden px-3.5 py-0.5">
               {/* Row 1: Date */}
-              <div className="py-1.5 border-b border-slate-100 dark:border-slate-800 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[13px] font-medium text-slate-500 w-14 shrink-0">
-                    Ngày
-                  </span>
-                  <div className="flex items-center gap-1 flex-1 min-w-0 justify-end">
-                    <button
-                      type="button"
-                      onClick={() => shiftDate(-1)}
-                      aria-label="Ngày trước"
-                      className="w-8 h-9 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
-                    >
-                      <ChevronLeft className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCalMonth(ngay.slice(0, 7));
-                        setPicker(picker === 'date' ? null : 'date');
-                      }}
-                      className={`w-[164px] h-9 px-2.5 rounded-lg border text-[13.5px] font-semibold flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap tabular-nums transition-colors cursor-pointer ${
-                        picker === 'date'
-                          ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
-                          : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600'
-                      }`}
-                    >
-                      <Calendar className="w-3.5 h-3.5 opacity-70 shrink-0" />
-                      <span>
-                        {ngay === todayStr
-                          ? `Hôm nay (${dateShort(ngay)})`
-                          : ngay.slice(0, 4) !== todayStr.slice(0, 4)
-                          ? dateShort(ngay)
-                          : dayLabel(ngay)}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => shiftDate(1)}
-                      disabled={ngay >= todayStr}
-                      aria-label="Ngày sau"
-                      className="w-8 h-9 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer shrink-0"
-                    >
-                      <ChevronRight className="w-4 h-4" />
-                    </button>
+              <div className="py-1 border-b border-slate-100 dark:border-slate-800">
+                {picker !== 'date' ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[13px] font-medium text-slate-500 w-14 shrink-0">
+                      Ngày
+                    </span>
+                    <div className="flex items-center gap-1 flex-1 min-w-0 justify-end">
+                      <button
+                        type="button"
+                        onClick={() => shiftDate(-1)}
+                        aria-label="Ngày trước"
+                        className="w-7 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCalMonth(ngay.slice(0, 7));
+                          setPicker('date');
+                        }}
+                        className="w-[156px] h-8 px-2 rounded-lg border text-[13px] font-semibold flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap tabular-nums transition-colors cursor-pointer bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600"
+                      >
+                        <Calendar className="w-3.5 h-3.5 opacity-70 shrink-0" />
+                        <span>
+                          {ngay === todayStr
+                            ? `Hôm nay (${dateShort(ngay)})`
+                            : ngay.slice(0, 4) !== todayStr.slice(0, 4)
+                            ? dateShort(ngay)
+                            : dayLabel(ngay)}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => shiftDate(1)}
+                        disabled={ngay >= todayStr}
+                        aria-label="Ngày sau"
+                        className="w-7 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer shrink-0"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
-                </div>
-
-                {picker === 'date' && (
-                  <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-1">
+                ) : (
+                  <div className="my-1 p-2.5 rounded-2xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 space-y-1.5">
+                    <div className="flex items-center justify-between gap-1.5">
+                      <div className="flex items-center gap-0.5 shrink-0">
                         <button
                           type="button"
                           onClick={() => setCalMonth(shiftMonth(calMonth, -1))}
                           aria-label="Tháng trước"
-                          className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 cursor-pointer"
+                          className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 cursor-pointer"
                         >
                           <ChevronLeft className="w-4 h-4" />
                         </button>
-                        <span className="text-[14px] font-bold text-slate-900 dark:text-white tabular-nums min-w-[82px] text-center">
+                        <span className="text-[13px] font-bold text-slate-900 dark:text-white tabular-nums min-w-[68px] text-center">
                           T{calM}/{calY}
                         </span>
                         <button
@@ -698,12 +815,12 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                           disabled={calMonth >= todayStr.slice(0, 7)}
                           onClick={() => setCalMonth(shiftMonth(calMonth, 1))}
                           aria-label="Tháng sau"
-                          className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
+                          className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
                         >
                           <ChevronRight className="w-4 h-4" />
                         </button>
                       </div>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1 shrink-0">
                         <button
                           type="button"
                           onClick={() => {
@@ -711,7 +828,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                             setCalMonth(yestStr.slice(0, 7));
                             setPicker(null);
                           }}
-                          className={`h-8 px-2.5 rounded-lg text-[13px] font-semibold border cursor-pointer ${
+                          className={`h-7 px-2 rounded-lg text-[12px] font-semibold border whitespace-nowrap cursor-pointer ${
                             ngay === yestStr
                               ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900'
                               : 'bg-white dark:bg-[#182026] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
@@ -726,7 +843,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                             setCalMonth(todayStr.slice(0, 7));
                             setPicker(null);
                           }}
-                          className={`h-8 px-2.5 rounded-lg text-[13px] font-semibold border cursor-pointer ${
+                          className={`h-7 px-2 rounded-lg text-[12px] font-semibold border whitespace-nowrap cursor-pointer ${
                             ngay === todayStr
                               ? 'bg-[#EF5350] text-white border-[#EF5350]'
                               : 'bg-white dark:bg-[#182026] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
@@ -734,20 +851,28 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                         >
                           Hôm nay
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => setPicker(null)}
+                          aria-label="Đóng lịch"
+                          className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:bg-white dark:hover:bg-slate-800 cursor-pointer"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-7 text-center text-[13px] font-semibold text-slate-400">
+                    <div className="grid grid-cols-7 text-center text-[11.5px] font-semibold text-slate-400">
                       {['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((w) => (
-                        <div key={w} className="py-1">
+                        <div key={w} className="py-0.5">
                           {w}
                         </div>
                       ))}
                     </div>
 
-                    <div className="grid grid-cols-7 gap-1">
+                    <div className="grid grid-cols-7 gap-0.5">
                       {calCells.map((dayNum, idx) => {
-                        if (!dayNum) return <div key={idx} className="h-9" />;
+                        if (!dayNum) return <div key={idx} className="h-8" />;
                         const ymd = `${calMonth}-${String(dayNum).padStart(2, '0')}`;
                         const isFuture = ymd > todayStr;
                         const isSelected = ymd === ngay;
@@ -761,7 +886,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                               setNgay(ymd);
                               setPicker(null);
                             }}
-                            className={`h-9 rounded-lg text-[14px] font-medium tabular-nums transition-colors cursor-pointer ${
+                            className={`h-8 rounded-lg text-[13px] font-medium tabular-nums transition-colors cursor-pointer ${
                               isSelected
                                 ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 font-bold'
                                 : isTodayCell
@@ -779,8 +904,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               </div>
 
               {/* Row 2: Amount */}
-              <div className="py-1.5 border-b border-slate-100 dark:border-slate-800">
-                <div className="flex items-center justify-between gap-3">
+              <div className="py-1 border-b border-slate-100 dark:border-slate-800">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-[13px] font-medium text-slate-500 w-20 sm:w-24 shrink-0">
                     Số tiền
                   </span>
@@ -792,7 +917,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                       value={amt}
                       onChange={(e) => setAmt(e.target.value)}
                       placeholder="0"
-                      className={`font-num text-right text-2xl font-bold flex-1 min-w-0 w-full bg-transparent focus:outline-none ${
+                      className={`font-num text-right text-xl leading-tight font-bold flex-1 min-w-0 w-full bg-transparent focus:outline-none ${
                         mode === 'chi'
                           ? 'text-[#E53935] dark:text-[#FF6B6B]'
                           : mode === 'thu'
@@ -809,7 +934,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   selectedTo &&
                   isFinite(parsedAmt) &&
                   parsedAmt > 0 && (
-                    <div className="mt-1.5 text-[13px] flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <div className="mt-1 text-[12px] flex flex-wrap items-center gap-x-1.5 gap-y-0.5 justify-end">
                       <span className="font-num font-semibold text-[#E53935] dark:text-[#FF6B6B]">
                         −{fmt(parsedAmt)} ({selectedAcc.ten})
                       </span>
@@ -826,7 +951,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 type="button"
                 disabled={isEditingFamilyTransfer && editingTx?.loai === 'chuyen_den'}
                 onClick={() => setPicker(picker === 'acc' ? null : 'acc')}
-                className={`w-full flex items-center justify-between py-2 border-b border-slate-100 dark:border-slate-800 text-left ${
+                className={`w-full flex items-center justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 text-left ${
                   isEditingFamilyTransfer && editingTx?.loai === 'chuyen_den'
                     ? 'opacity-80 cursor-default'
                     : 'cursor-pointer'
@@ -839,7 +964,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                       : 'Từ tài khoản'
                     : 'Tài khoản'}
                 </span>
-                <div className="flex items-center gap-2 min-w-0">
+                <div className="flex items-center gap-1.5 min-w-0">
                   <span
                     className="w-2.5 h-2.5 rounded-full shrink-0"
                     style={{
@@ -848,7 +973,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                         : accColor(D, selectedAcc),
                     }}
                   />
-                  <span className="text-[15px] font-semibold text-slate-900 dark:text-white truncate">
+                  <span className="text-[14px] font-semibold text-slate-900 dark:text-white truncate">
                     {sourceUser
                       ? `Nhận từ ${sourceUser.ten}`
                       : selectedAcc
@@ -860,13 +985,13 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
 
               {/* Inline Visual Picker for Account */}
               {picker === 'acc' && (
-                <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 space-y-2.5">
+                <div className="my-1.5 p-2.5 rounded-2xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 space-y-2">
                   {mode === 'chuyen' && !editingTx && otherUsers.length > 0 && (
                     <div>
-                      <div className="text-[13px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
+                      <div className="text-[12px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
                         Nhận từ thành viên gia đình
                       </div>
-                      <div className="grid grid-cols-2 gap-1.5">
+                      <div className="flex flex-wrap gap-1.5">
                         {otherUsers.map((u) => {
                           const val = 'from_u:' + u.id;
                           const active = acc === val;
@@ -874,26 +999,28 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                             <button
                               key={u.id}
                               type="button"
-                                onClick={() => {
-                                  setAcc(val);
-                                  if (!to || to.startsWith('u:')) {
-                                    setTo(openAccs[0]?.id || '');
-                                  }
-                                  setPicker(null);
-                                }}
-                                className={`h-10 px-2.5 rounded-xl text-[13px] font-semibold flex items-center justify-center border transition-all cursor-pointer ${
-                                  active
-                                    ? 'bg-teal-700 text-white border-teal-700'
-                                    : 'bg-white dark:bg-[#182026] text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800'
-                                }`}
-                              >
-                                ← Nhận từ {u.ten}
-                              </button>
-                            );
-                          })}
-                        </div>
+                              onClick={() => {
+                                setAcc(val);
+                                if (!to || to.startsWith('u:')) {
+                                  const nextTo = openAccs[0]?.id || '';
+                                  setTo(nextTo);
+                                  modeToRef.current = nextTo;
+                                }
+                                setPicker(null);
+                              }}
+                              className={`h-8 px-2.5 rounded-lg text-[12.5px] font-semibold flex items-center justify-center border transition-all cursor-pointer ${
+                                active
+                                  ? 'bg-teal-700 text-white border-teal-700'
+                                  : 'bg-white dark:bg-[#182026] text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800'
+                              }`}
+                            >
+                              ← Nhận từ {u.ten}
+                            </button>
+                          );
+                        })}
                       </div>
-                    )}
+                    </div>
+                  )}
 
                   {mainGroups.map((grp) => {
                     const kids = D.tk
@@ -906,10 +1033,10 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     if (!kids.length) return null;
                     return (
                       <div key={grp.id}>
-                        <div className="text-[13px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
+                        <div className="text-[12px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
                           {grp.ten}
                         </div>
-                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                        <div className="flex flex-wrap gap-1.5">
                           {kids.map((a) => {
                             const active = a.id === acc;
                             return (
@@ -918,6 +1045,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                                 type="button"
                                 onClick={() => {
                                   setAcc(a.id);
+                                  lastRealAccRef.current = a.id;
                                   if (
                                     mode === 'chuyen' &&
                                     !isEditingFamilyTransfer &&
@@ -926,11 +1054,13 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                                     const alt = openAccs.find(
                                       (x) => x.id !== a.id
                                     );
-                                    setTo(alt?.id || '');
+                                    const nextTo = alt?.id || '';
+                                    setTo(nextTo);
+                                    modeToRef.current = nextTo;
                                   }
                                   setPicker(null);
                                 }}
-                                className={`h-10 px-2.5 rounded-xl text-[13px] font-semibold flex items-center gap-2 border transition-all truncate cursor-pointer ${
+                                className={`h-8 px-2.5 rounded-lg text-[12.5px] font-semibold flex items-center gap-1.5 border transition-all cursor-pointer ${
                                   active
                                     ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
                                     : 'bg-white dark:bg-[#182026] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
@@ -940,7 +1070,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                                   className="w-2 h-2 rounded-full shrink-0"
                                   style={{ backgroundColor: accColor(D, a) }}
                                 />
-                                <span className="truncate">{a.ten}</span>
+                                <span className="whitespace-nowrap">{a.ten}</span>
                               </button>
                             );
                           })}
@@ -960,7 +1090,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                       isEditingFamilyTransfer && editingTx?.loai === 'chuyen_di'
                     }
                     onClick={() => setPicker(picker === 'to' ? null : 'to')}
-                    className={`w-full flex items-center justify-between py-2 border-b border-slate-100 dark:border-slate-800 text-left ${
+                    className={`w-full flex items-center justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 text-left ${
                       isEditingFamilyTransfer && editingTx?.loai === 'chuyen_di'
                         ? 'opacity-80 cursor-default'
                         : 'cursor-pointer'
@@ -969,9 +1099,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     <span className="text-[13px] font-medium text-slate-500 w-20 sm:w-24 shrink-0">
                       {isReceiveFromUser ? 'Vào tài khoản' : 'Đến'}
                     </span>
-                    <div className="flex items-center gap-2 min-w-0">
+                    <div className="flex items-center gap-1.5 min-w-0">
                       <ArrowLeftRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                      <span className="text-[15px] font-semibold text-slate-900 dark:text-white truncate">
+                      <span className="text-[14px] font-semibold text-slate-900 dark:text-white truncate">
                         {targetUser
                           ? `Chuyển cho ${targetUser.ten}`
                           : selectedTo
@@ -982,7 +1112,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   </button>
 
                   {picker === 'to' && (
-                    <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 space-y-2.5">
+                    <div className="my-1.5 p-2.5 rounded-2xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 space-y-2">
                       {mainGroups.map((grp) => {
                         const kids = D.tk
                           .filter(
@@ -995,10 +1125,10 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                         if (!kids.length) return null;
                         return (
                           <div key={grp.id}>
-                            <div className="text-[13px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
+                            <div className="text-[12px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
                               {grp.ten}
                             </div>
-                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                            <div className="flex flex-wrap gap-1.5">
                               {kids.map((a) => {
                                 const active = a.id === to;
                                 return (
@@ -1007,9 +1137,10 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                                     type="button"
                                     onClick={() => {
                                       setTo(a.id);
+                                      modeToRef.current = a.id;
                                       setPicker(null);
                                     }}
-                                    className={`h-10 px-2.5 rounded-xl text-[13px] font-semibold flex items-center gap-2 border transition-all truncate cursor-pointer ${
+                                    className={`h-8 px-2.5 rounded-lg text-[12.5px] font-semibold flex items-center gap-1.5 border transition-all cursor-pointer ${
                                       active
                                         ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
                                         : 'bg-white dark:bg-[#182026] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
@@ -1021,7 +1152,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                                         backgroundColor: accColor(D, a),
                                       }}
                                     />
-                                    <span className="truncate">{a.ten}</span>
+                                    <span className="whitespace-nowrap">{a.ten}</span>
                                   </button>
                                 );
                               })}
@@ -1031,10 +1162,10 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                       })}
                       {!editingTx && !isReceiveFromUser && otherUsers.length > 0 && (
                         <div>
-                          <div className="text-[13px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
+                          <div className="text-[12px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
                             Chuyển cho thành viên gia đình
                           </div>
-                          <div className="grid grid-cols-2 gap-1.5">
+                          <div className="flex flex-wrap gap-1.5">
                             {otherUsers.map((u) => {
                               const val = 'u:' + u.id;
                               const active = to === val;
@@ -1044,9 +1175,10 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                                   type="button"
                                   onClick={() => {
                                     setTo(val);
+                                    modeToRef.current = val;
                                     setPicker(null);
                                   }}
-                                  className={`h-10 px-2.5 rounded-xl text-[13px] font-semibold flex items-center justify-center border transition-all cursor-pointer ${
+                                  className={`h-8 px-2.5 rounded-lg text-[12.5px] font-semibold flex items-center justify-center border transition-all cursor-pointer ${
                                     active
                                       ? 'bg-teal-700 text-white border-teal-700'
                                       : 'bg-white dark:bg-[#182026] text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800'
@@ -1100,25 +1232,25 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setPicker(picker === 'dm' ? null : 'dm')}
-                    className="w-full flex items-center justify-between py-2 border-b border-slate-100 dark:border-slate-800 text-left cursor-pointer"
+                    className="w-full flex items-center justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 text-left cursor-pointer"
                   >
                     <span className="text-[13px] font-medium text-slate-500 w-20 sm:w-24 shrink-0">
                       Danh mục
                     </span>
-                    <div className="flex items-center gap-2 min-w-0">
+                    <div className="flex items-center gap-1.5 min-w-0">
                       <span
                         className="w-2.5 h-2.5 rounded-full shrink-0"
                         style={{ backgroundColor: catColor(D, dm) }}
                       />
-                      <span className="text-[15px] font-semibold text-slate-900 dark:text-white truncate">
+                      <span className="text-[14px] font-semibold text-slate-900 dark:text-white truncate">
                         {dm ? catLabel(D, dm) : 'Chọn danh mục'}
                       </span>
                     </div>
                   </button>
 
-                  {picker === 'dm' && (
-                    <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 space-y-2.5">
-                      {topCats(D, mode).map((top) => {
+                  {picker === 'dm' && (() => {
+                    const groups = topCats(D, mode)
+                      .map((top) => {
                         const subs = D.dm
                           .filter(
                             (d) =>
@@ -1126,62 +1258,103 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                           )
                           .sort(byTT);
                         const showTop = !top.an || top.id === dm;
-                        if (!subs.length && !showTop) return null;
-                        const color = catColor(D, top.id);
-                        return (
-                          <div key={top.id}>
-                            <div className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
-                              <span
-                                className="w-2 h-2 rounded-full"
-                                style={{ backgroundColor: color }}
-                              />
-                              <span>{top.ten}</span>
-                            </div>
-                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                              {showTop && (
+                        return { top, subs, showTop };
+                      })
+                      .filter((g) => g.subs.length > 0 || g.showTop);
+                    const flatGroups = groups.filter((g) => g.subs.length === 0);
+                    const parentGroups = groups.filter((g) => g.subs.length > 0);
+
+                    return (
+                      <div className="my-1.5 p-2.5 rounded-2xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 space-y-2">
+                        {flatGroups.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {flatGroups.map(({ top }) => {
+                              const color = catColor(D, top.id);
+                              const active = dm === top.id;
+                              return (
                                 <button
+                                  key={top.id}
                                   type="button"
                                   onClick={() => {
                                     setDm(top.id);
+                                    modeDmRef.current[mode] = top.id;
                                     setPicker(null);
                                   }}
-                                  className={`h-10 px-2.5 rounded-xl text-[13px] font-semibold border truncate cursor-pointer ${
-                                    dm === top.id
+                                  className={`h-8 px-2.5 rounded-lg text-[12.5px] font-semibold border flex items-center gap-1.5 cursor-pointer ${
+                                    active
                                       ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
                                       : 'bg-white dark:bg-[#182026] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
                                   }`}
                                 >
-                                  {subs.length ? `${top.ten} (chung)` : top.ten}
+                                  <span
+                                    className="w-2 h-2 rounded-full shrink-0"
+                                    style={{ backgroundColor: color }}
+                                  />
+                                  <span className="whitespace-nowrap">{top.ten}</span>
                                 </button>
-                              )}
-                              {subs.map((sub) => (
-                                <button
-                                  key={sub.id}
-                                  type="button"
-                                  onClick={() => {
-                                    setDm(sub.id);
-                                    setPicker(null);
-                                  }}
-                                  className={`h-10 px-2.5 rounded-xl text-[13px] font-semibold border truncate cursor-pointer ${
-                                    dm === sub.id
-                                      ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
-                                      : 'bg-white dark:bg-[#182026] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
-                                  }`}
-                                >
-                                  {sub.ten}
-                                </button>
-                              ))}
-                            </div>
+                              );
+                            })}
                           </div>
-                        );
-                      })}
-                    </div>
-                  )}
+                        )}
+                        {parentGroups.map(({ top, subs, showTop }) => {
+                          const color = catColor(D, top.id);
+                          return (
+                            <div key={top.id}>
+                              <div className="flex items-center gap-1.5 text-[12px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                                <span
+                                  className="w-2 h-2 rounded-full shrink-0"
+                                  style={{ backgroundColor: color }}
+                                />
+                                <span>{top.ten}</span>
+                              </div>
+                              <div className="flex flex-wrap gap-1.5">
+                                {showTop && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setDm(top.id);
+                                      modeDmRef.current[mode] = top.id;
+                                      setPicker(null);
+                                    }}
+                                    className={`h-8 px-2.5 rounded-lg text-[12.5px] font-semibold border whitespace-nowrap cursor-pointer ${
+                                      dm === top.id
+                                        ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
+                                        : 'bg-white dark:bg-[#182026] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                                    }`}
+                                  >
+                                    Chung
+                                  </button>
+                                )}
+                                {subs.map((sub) => (
+                                  <button
+                                    key={sub.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setDm(sub.id);
+                                      modeDmRef.current[mode] = sub.id;
+                                      setPicker(null);
+                                    }}
+                                    className={`h-8 px-2.5 rounded-lg text-[12.5px] font-semibold border whitespace-nowrap cursor-pointer ${
+                                      dm === sub.id
+                                        ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
+                                        : 'bg-white dark:bg-[#182026] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                                    }`}
+                                  >
+                                    {sub.ten}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
                 </>
               )}
 
               {/* Row 5: Note */}
-              <div className="flex items-center justify-between gap-3 py-1.5 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex items-center justify-between gap-2 py-1.5 border-b border-slate-100 dark:border-slate-800">
                 <span className="text-[13px] font-medium text-slate-500 w-20 sm:w-24 shrink-0">
                   Ghi chú
                 </span>
@@ -1191,13 +1364,13 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
                   placeholder="Thêm ghi chú (tùy chọn)..."
-                  className="flex-1 min-w-0 w-full text-right text-[15px] text-slate-900 dark:text-slate-100 bg-transparent focus:outline-none placeholder:text-slate-400"
+                  className="flex-1 min-w-0 w-full text-right text-[14px] text-slate-900 dark:text-slate-100 bg-transparent focus:outline-none placeholder:text-slate-400"
                 />
               </div>
 
               {/* Row 6: Optional Family Member Partner tag for thu/chi reconciliation */}
               {(mode === 'chi' || mode === 'thu') && otherUsers.length > 0 && (
-                <div className="flex items-center justify-between gap-3 py-1.5 border-b border-slate-100 dark:border-slate-800">
+                <div className="flex items-center justify-between gap-2 py-1.5 border-b border-slate-100 dark:border-slate-800">
                   <span className="text-[13px] font-medium text-slate-500 w-20 sm:w-24 shrink-0">
                     {mode === 'chi' ? 'Chi cho' : 'Thu từ'}
                   </span>
@@ -1205,7 +1378,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setPartnerId('')}
-                      className={`h-8 px-2.5 rounded-lg text-[13px] font-semibold border cursor-pointer ${
+                      className={`h-7 px-2.5 rounded-lg text-[12.5px] font-semibold border cursor-pointer ${
                         !partnerId
                           ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
                           : 'bg-white dark:bg-[#182026] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
@@ -1218,7 +1391,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                         key={u.id}
                         type="button"
                         onClick={() => setPartnerId(u.id)}
-                        className={`h-8 px-2.5 rounded-lg text-[13px] font-semibold border cursor-pointer ${
+                        className={`h-7 px-2.5 rounded-lg text-[12.5px] font-semibold border cursor-pointer ${
                           partnerId === u.id
                             ? 'bg-teal-700 text-white border-teal-700'
                             : 'bg-white dark:bg-[#182026] text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800'
@@ -1315,22 +1488,36 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             </div>
 
             {/* Sticky Bottom Action Bar */}
-            <div className="px-4 py-3 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-[#182026] flex gap-2.5 pb-safe">
+            <div className="px-3.5 py-2 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-[#182026] flex gap-2 pb-safe">
               {editingTx && (
-                <button
-                  type="button"
-                  onClick={() => onDeleteTx(editingTx)}
-                  className="h-12 px-4 rounded-xl border border-red-200 dark:border-red-900/60 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 font-semibold text-sm flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Trash2 className="w-4 h-4" />
-                  Hủy
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onDeleteTx(editingTx)}
+                    aria-label="Hủy giao dịch"
+                    title="Hủy giao dịch"
+                    className="h-10 w-10 sm:w-auto sm:px-3.5 rounded-xl border border-red-200 dark:border-red-900/60 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 font-semibold text-[13px] flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4 shrink-0" />
+                    <span className="hidden sm:inline">Hủy</span>
+                  </button>
+                  {onDuplicateTx && (
+                    <button
+                      type="button"
+                      onClick={handleDuplicate}
+                      className="h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 font-semibold text-[13px] flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap cursor-pointer"
+                    >
+                      <Copy className="w-3.5 h-3.5 shrink-0" />
+                      <span>Nhân bản</span>
+                    </button>
+                  )}
+                </>
               )}
               <button
                 type="submit"
-                className={`flex-1 h-12 rounded-xl text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-sm transition-transform active:scale-[0.99] cursor-pointer ${accentBtn}`}
+                className={`flex-1 h-10 rounded-xl text-white font-semibold text-[13.5px] flex items-center justify-center gap-1.5 shadow-sm transition-transform active:scale-[0.99] whitespace-nowrap cursor-pointer ${accentBtn}`}
               >
-                <Check className="w-4 h-4" />
+                <Check className="w-4 h-4 shrink-0" />
                 {editingTx ? 'Lưu thay đổi' : 'Lưu giao dịch'}
               </button>
             </div>
