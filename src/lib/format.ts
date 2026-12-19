@@ -145,3 +145,50 @@ export function computeDynamicAxis(
     negHalfTick: Math.round(negMax / 2),
   };
 }
+
+/**
+ * Scales a chart's Y-axis bounds by yZoom without changing X-axis or the 0-line ratio.
+ */
+export function scaleDynamicAxis(
+  base: DynamicAxis,
+  yZoom: number
+): DynamicAxis {
+  if (!Number.isFinite(yZoom) || Math.abs(yZoom - 1) < 0.04) return base;
+  const z = Math.min(25, Math.max(0.5, yZoom));
+  const roundBound = (v: number) => {
+    if (!(v > 0)) return 0;
+    const raw = v / z;
+    return raw >= 100 ? Math.round(raw) : Math.round(raw * 10) / 10;
+  };
+  const posMax = roundBound(base.posMax);
+  const negMax = roundBound(base.negMax);
+  return {
+    posMax,
+    negMax,
+    posRatio: base.posRatio,
+    negRatio: base.negRatio,
+    posHalfTick: posMax >= 100 ? Math.round(posMax / 2) : Math.round((posMax / 2) * 10) / 10,
+    negHalfTick: negMax >= 100 ? Math.round(negMax / 2) : Math.round((negMax / 2) * 10) / 10,
+  };
+}
+
+/**
+ * Formats Y-axis tick values. If maxAbs of the axis has 7+ digits (>= 1,000,000),
+ * formats ALL ticks on that axis using shared E6 / E9 notation (e.g. 6.8E6, 3.4E6).
+ */
+export function formatAxisTick(val: number, maxAbs: number): string {
+  const abs = Math.abs(val);
+  if (abs === 0) return '0';
+  if (maxAbs >= 1_000_000_000) {
+    const s = (abs / 1_000_000_000).toFixed(2).replace(/\.?0+$/, '');
+    return `${s}E9`;
+  }
+  if (maxAbs >= 1_000_000) {
+    const s = (abs / 1_000_000).toFixed(2).replace(/\.?0+$/, '');
+    return `${s}E6`;
+  }
+  if (maxAbs < 10) {
+    return nf1.format(Math.round(abs * 10) / 10);
+  }
+  return fmtInt(abs);
+}

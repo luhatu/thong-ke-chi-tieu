@@ -1,16 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Minus, Plus } from 'lucide-react';
 import { BcNetData, BootData, QueueItem, Transaction } from '../types';
 import {
   ACC_TYPE_META,
   computeDynamicAxis,
   dateShort,
   fmtInt,
+  formatAxisTick,
   monthEndDate,
   r1,
+  scaleDynamicAxis,
   shiftMonth,
   today,
 } from '../lib/format';
+import { useYAxisZoom } from '../lib/useYAxisZoom';
 import {
   balanceAtDate,
   byTT,
@@ -449,6 +452,14 @@ export const StatsTab: React.FC<StatsTabProps> = ({
     null
   );
   const lastWheelAtRef = useRef(0);
+  const {
+    yZoom,
+    isZoomed,
+    setPlotRef,
+    resetZoom,
+    stepZoom,
+    recentlyPinched,
+  } = useYAxisZoom();
 
   const allTxs = useMemo(() => viewGd(D, q), [D, q]);
 
@@ -717,7 +728,11 @@ export const StatsTab: React.FC<StatsTabProps> = ({
       return !c || c.ngay !== monthEndDate(ym);
     });
 
-  const axis = chartData.axis;
+  const axis = useMemo(
+    () => scaleDynamicAxis(chartData.axis, yZoom),
+    [chartData.axis, yZoom]
+  );
+  const axisMaxAbs = Math.max(axis.posMax, axis.negMax);
   const showPosHalf = axis.posRatio >= 0.3;
   const showNegHalf = axis.negRatio >= 0.3;
   const posTopTight = axis.posRatio > 0 && axis.posRatio < 0.14;
@@ -787,10 +802,21 @@ export const StatsTab: React.FC<StatsTabProps> = ({
           <div className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 p-2.5 sm:p-3.5">
             {/* Chart Title */}
             <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 mb-1 px-0.5">
-              <div className="flex items-center gap-2">
-                <h2 className="text-[15px] sm:text-[16px] font-bold text-slate-900 dark:text-white">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0">
+                <h2 className="text-[15px] sm:text-[16px] font-bold text-slate-900 dark:text-white shrink-0">
                   {mode === 'thuchi' ? 'Thu chi' : 'Tài sản'}
                 </h2>
+                {mode === 'thuchi' && (
+                  <label className="inline-flex items-center gap-1.5 text-[11.5px] sm:text-[12.5px] text-slate-500 dark:text-slate-400 cursor-pointer whitespace-nowrap">
+                    <input
+                      type="checkbox"
+                      checked={includeAdj}
+                      onChange={(e) => setIncludeAdj(e.target.checked)}
+                      className="w-3.5 h-3.5 rounded accent-[#EF5350] shrink-0"
+                    />
+                    <span>Gồm khoản chưa đối soát</span>
+                  </label>
+                )}
                 {!isSelectedVisible && (
                   <button
                     type="button"
@@ -809,9 +835,11 @@ export const StatsTab: React.FC<StatsTabProps> = ({
               )}
             </div>
 
-            {/* Interactive Chart Plot Area (swipe / horizontal wheel / < > shift window by 3 months without moving selected month) */}
+            {/* Interactive Chart Plot Area (swipe / horizontal wheel / < > shift window; pinch / Ctrl+wheel zoom Y-axis only) */}
             <div
-              className="flex items-center gap-0.5 sm:gap-1 select-none"
+              ref={setPlotRef}
+              className="flex items-center gap-0.5 sm:gap-1 select-none touch-pan-x touch-pan-y"
+              onDoubleClick={resetZoom}
               onTouchStart={(e) => {
                 if (e.touches.length !== 1) {
                   chartSwipeRef.current = null;
@@ -827,7 +855,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
               onTouchEnd={(e) => {
                 const start = chartSwipeRef.current;
                 chartSwipeRef.current = null;
-                if (!start || e.changedTouches.length !== 1) return;
+                if (!start || e.changedTouches.length !== 1 || recentlyPinched()) return;
                 const t = e.changedTouches[0];
                 const dx = t.clientX - start.x;
                 const dy = t.clientY - start.y;
@@ -841,6 +869,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                 }
               }}
               onWheel={(e) => {
+                if (e.ctrlKey || e.metaKey) return;
                 const useHorizontal =
                   Math.abs(e.deltaX) > Math.abs(e.deltaY) &&
                   Math.abs(e.deltaX) > 12;
@@ -871,14 +900,14 @@ export const StatsTab: React.FC<StatsTabProps> = ({
               {/* Y-Axis + 6 Columns */}
               <div className="flex-1 min-w-0 flex items-start">
                 {/* Y-Axis labels aligned strictly to dynamic asymmetric plot zones */}
-                <div className="relative w-12 sm:w-14 shrink-0 mr-1.5 mt-5 h-[132px] sm:h-[148px] font-num text-[11.5px] sm:text-[12.5px] text-slate-400 leading-none pointer-events-none select-none">
+                <div className="relative w-12 sm:w-14 shrink-0 mr-1.5 mt-5 h-[106px] sm:h-[118px] font-num text-[11px] sm:text-[12px] text-slate-400 leading-none pointer-events-none select-none">
                   {axis.posRatio > 0 && (
                     <span
                       className={`absolute right-0 whitespace-nowrap ${
                         posTopTight ? 'bottom-full mb-0.5' : 'top-0'
                       }`}
                     >
-                      +{fmtInt(axis.posMax)}
+                      +{formatAxisTick(axis.posMax, axisMaxAbs)}
                     </span>
                   )}
                   {showPosHalf && (
@@ -886,7 +915,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                       className="absolute right-0 -translate-y-1/2 whitespace-nowrap"
                       style={{ top: `${(axis.posRatio / 2) * 100}%` }}
                     >
-                      +{fmtInt(axis.posHalfTick)}
+                      +{formatAxisTick(axis.posHalfTick, axisMaxAbs)}
                     </span>
                   )}
                   <span
@@ -912,7 +941,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                         top: `${(axis.posRatio + axis.negRatio / 2) * 100}%`,
                       }}
                     >
-                      −{fmtInt(axis.negHalfTick)}
+                      −{formatAxisTick(axis.negHalfTick, axisMaxAbs)}
                     </span>
                   )}
                   {axis.negRatio > 0 && (
@@ -921,15 +950,15 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                         negBotTight ? 'top-full mt-0.5' : 'bottom-0'
                       }`}
                     >
-                      −{fmtInt(axis.negMax)}
+                      −{formatAxisTick(axis.negMax, axisMaxAbs)}
                     </span>
                   )}
                 </div>
 
                 {/* Plot Columns */}
                 <div className="flex-1 min-w-0 relative">
-                  {/* Horizontal Grid Lines across the 132px/148px plot area */}
-                  <div className="absolute inset-x-0 top-5 h-[132px] sm:h-[148px] pointer-events-none">
+                  {/* Horizontal Grid Lines across the 106px/118px plot area */}
+                  <div className="absolute inset-x-0 top-5 h-[106px] sm:h-[118px] pointer-events-none">
                     <div className="absolute inset-x-0 top-0 border-t border-slate-100 dark:border-slate-800/80" />
                     {showPosHalf && (
                       <div
@@ -966,14 +995,14 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                   <div className="relative grid grid-cols-6 gap-0.5 sm:gap-1.5">
                     {chartData.bars.map((b, idx) => {
                       const isSel = b.ym === month;
-                      const posH =
-                        axis.posMax > 0
-                          ? Math.min(100, (b.pos / axis.posMax) * 100)
-                          : 0;
-                      const negH =
-                        axis.negMax > 0
-                          ? Math.min(100, (b.neg / axis.negMax) * 100)
-                          : 0;
+                      const posRawPct =
+                        axis.posMax > 0 ? (b.pos / axis.posMax) * 100 : 0;
+                      const negRawPct =
+                        axis.negMax > 0 ? (b.neg / axis.negMax) * 100 : 0;
+                      const posClipped = posRawPct > 100.1;
+                      const negClipped = negRawPct > 100.1;
+                      const posH = Math.min(100, posRawPct);
+                      const negH = Math.min(100, negRawPct);
                       const posBarH = b.pos > 0 ? Math.max(3, posH) : 0;
                       const negBarH = b.neg > 0 ? Math.max(3, negH) : 0;
                       const [by, bm] = b.ym.split('-');
@@ -997,8 +1026,8 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                               : 'hover:bg-slate-50/90 dark:hover:bg-slate-800/40'
                           }`}
                         >
-                          {/* Dynamic positive + negative zones = 132px / 148px */}
-                          <div className="w-full h-[132px] sm:h-[148px] mb-5 flex flex-col items-center">
+                          {/* Dynamic positive + negative zones = 106px / 118px */}
+                          <div className="w-full h-[106px] sm:h-[118px] mb-5 flex flex-col items-center">
                             <div
                               className="relative w-full flex items-end justify-center px-1.5 sm:px-3"
                               style={{ height: `${axis.posRatio * 100}%` }}
@@ -1016,7 +1045,11 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                                 </span>
                               )}
                               <div
-                                className="w-full max-w-[26px] rounded-t-sm bg-[#10B981] transition-all duration-200"
+                                className={`w-full max-w-[26px] ${
+                                  posClipped
+                                    ? 'rounded-none border-t-2 border-white/80 dark:border-slate-900/80'
+                                    : 'rounded-t-sm'
+                                } bg-[#10B981] transition-all duration-100`}
                                 style={{
                                   height: `${posBarH}%`,
                                   minHeight: b.pos > 0 ? '2px' : undefined,
@@ -1028,7 +1061,11 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                               style={{ height: `${axis.negRatio * 100}%` }}
                             >
                               <div
-                                className="w-full max-w-[26px] rounded-b-sm bg-[#EF5350] transition-all duration-200"
+                                className={`w-full max-w-[26px] ${
+                                  negClipped
+                                    ? 'rounded-none border-b-2 border-white/80 dark:border-slate-900/80'
+                                    : 'rounded-b-sm'
+                                } bg-[#EF5350] transition-all duration-100`}
                                 style={{
                                   height: `${negBarH}%`,
                                   minHeight: b.neg > 0 ? '2px' : undefined,
@@ -1091,32 +1128,54 @@ export const StatsTab: React.FC<StatsTabProps> = ({
               </button>
             </div>
 
-            {/* Chart Legend */}
-            <div className="mt-2 flex items-center justify-center gap-4 text-[12.5px] sm:text-[13.5px] text-slate-600 dark:text-slate-300">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-xs bg-[#10B981]" />
-                {mode === 'thuchi' ? 'Thu nhập' : 'Tài sản (+)'}
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-xs bg-[#EF5350]" />
-                {mode === 'thuchi' ? 'Chi tiêu' : 'Công nợ (−)'}
-              </span>
-            </div>
-
-            {/* Adjustment Checkbox directly under column chart in Thu chi mode */}
-            {mode === 'thuchi' && (
-              <label className="mt-2 pt-2 border-t border-slate-100 dark:border-slate-800 w-full flex items-center justify-center gap-2 text-[12px] sm:text-[13px] text-slate-600 dark:text-slate-400 cursor-pointer whitespace-nowrap">
-                <input
-                  type="checkbox"
-                  checked={includeAdj}
-                  onChange={(e) => setIncludeAdj(e.target.checked)}
-                  className="w-4 h-4 rounded accent-[#EF5350] shrink-0"
-                />
-                <span className="truncate">
-                  Gồm khoản chi/thu tạo từ đối soát (chưa rõ)
+            {/* Chart Legend + Compact Y-Zoom controls */}
+            <div className="mt-1.5 flex items-center justify-between gap-2 text-[12px] sm:text-[13px] text-slate-600 dark:text-slate-300">
+              <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
+                <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                  <span className="w-2.5 h-2.5 rounded-xs bg-[#10B981]" />
+                  {mode === 'thuchi' ? 'Thu nhập' : 'Tài sản (+)'}
                 </span>
-              </label>
-            )}
+                <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                  <span className="w-2.5 h-2.5 rounded-xs bg-[#EF5350]" />
+                  {mode === 'thuchi' ? 'Chi tiêu' : 'Công nợ (−)'}
+                </span>
+              </div>
+
+              <div
+                className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800/80 shrink-0"
+                title="Thu phóng chiều cao cột (hoặc chụm 2 ngón / Ctrl + lăn chuột)"
+              >
+                <button
+                  type="button"
+                  onClick={() => stepZoom(1 / 1.35)}
+                  aria-label="Thu thấp cột"
+                  className="w-6 h-5 rounded flex items-center justify-center text-slate-500 hover:bg-white dark:hover:bg-slate-700 cursor-pointer"
+                >
+                  <Minus className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={resetZoom}
+                  disabled={!isZoomed}
+                  aria-label="Đặt lại tỉ lệ trục Y"
+                  className={`min-w-[34px] h-5 px-1 rounded font-num text-[11px] font-semibold leading-none transition-colors ${
+                    isZoomed
+                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white cursor-pointer'
+                      : 'text-slate-400 cursor-default'
+                  }`}
+                >
+                  {yZoom.toFixed(1).replace(/\.0$/, '')}×
+                </button>
+                <button
+                  type="button"
+                  onClick={() => stepZoom(1.35)}
+                  aria-label="Phóng cao cột"
+                  className="w-6 h-5 rounded flex items-center justify-center text-slate-500 hover:bg-white dark:hover:bg-slate-700 cursor-pointer"
+                >
+                  <Plus className="w-3 h-3" />
+                </button>
+              </div>
+            </div>
           </div>
 
           {/* Bottom Content (NO touch swipe here) */}

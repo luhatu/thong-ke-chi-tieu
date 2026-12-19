@@ -4,6 +4,8 @@ import {
   Bell,
   ChevronLeft,
   ChevronRight,
+  Minus,
+  Plus,
   Search,
   SlidersHorizontal,
   X,
@@ -14,10 +16,13 @@ import {
   dayLabel,
   fmt,
   fmtInt,
+  formatAxisTick,
   r1,
+  scaleDynamicAxis,
   shiftMonth,
   today,
 } from '../lib/format';
+import { useYAxisZoom } from '../lib/useYAxisZoom';
 import {
   accById,
   accColor,
@@ -89,6 +94,8 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
 
   // Month chart window state (independent of selected `month`)
   const [windowEnd, setWindowEnd] = useState<string>(month);
+  const monthZoom = useYAxisZoom();
+  const groupZoom = useYAxisZoom();
 
   // Account-group chart & sub-account selection state
   const mainGroups = useMemo(() => {
@@ -728,7 +735,11 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
     };
   };
 
-  const monthAxis = monthChartData.axis;
+  const monthAxis = useMemo(
+    () => scaleDynamicAxis(monthChartData.axis, monthZoom.yZoom),
+    [monthChartData.axis, monthZoom.yZoom]
+  );
+  const monthAxisMaxAbs = Math.max(monthAxis.posMax, monthAxis.negMax);
   const monthShowPosHalf = monthAxis.posRatio >= 0.3;
   const monthShowNegHalf = monthAxis.negRatio >= 0.3;
   const monthPosTopTight =
@@ -736,12 +747,17 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
   const monthNegBotTight =
     monthAxis.negRatio > 0 && monthAxis.negRatio < 0.14;
 
-  const groupShowPosHalf = groupAxis.posRatio >= 0.3;
-  const groupShowNegHalf = groupAxis.negRatio >= 0.3;
+  const scaledGroupAxis = useMemo(
+    () => scaleDynamicAxis(groupAxis, groupZoom.yZoom),
+    [groupAxis, groupZoom.yZoom]
+  );
+  const groupAxisMaxAbs = Math.max(scaledGroupAxis.posMax, scaledGroupAxis.negMax);
+  const groupShowPosHalf = scaledGroupAxis.posRatio >= 0.3;
+  const groupShowNegHalf = scaledGroupAxis.negRatio >= 0.3;
   const groupPosTopTight =
-    groupAxis.posRatio > 0 && groupAxis.posRatio < 0.14;
+    scaledGroupAxis.posRatio > 0 && scaledGroupAxis.posRatio < 0.14;
   const groupNegBotTight =
-    groupAxis.negRatio > 0 && groupAxis.negRatio < 0.14;
+    scaledGroupAxis.negRatio > 0 && scaledGroupAxis.negRatio < 0.14;
 
   return (
     <div className="flex flex-col h-full">
@@ -922,7 +938,9 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
             {viewMode === 'month' ? (
               /* Pinned 6-Month Diverging Column Chart (Trong tháng) */
               <div
-                className="select-none"
+                ref={monthZoom.setPlotRef}
+                className="select-none touch-pan-x touch-pan-y"
+                onDoubleClick={monthZoom.resetZoom}
                 onTouchStart={(e) => {
                   if (e.touches.length !== 1) {
                     chartSwipeRef.current = null;
@@ -938,7 +956,12 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                 onTouchEnd={(e) => {
                   const start = chartSwipeRef.current;
                   chartSwipeRef.current = null;
-                  if (!start || e.changedTouches.length !== 1) return;
+                  if (
+                    !start ||
+                    e.changedTouches.length !== 1 ||
+                    monthZoom.recentlyPinched()
+                  )
+                    return;
                   const t = e.changedTouches[0];
                   const dx = t.clientX - start.x;
                   const dy = t.clientY - start.y;
@@ -952,6 +975,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                   }
                 }}
                 onWheel={(e) => {
+                  if (e.ctrlKey || e.metaKey) return;
                   const useHorizontal =
                     Math.abs(e.deltaX) > Math.abs(e.deltaY) &&
                     Math.abs(e.deltaX) > 12;
@@ -982,14 +1006,14 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
 
                   {/* Y-Axis + 6 Clickable Month Columns */}
                   <div className="flex-1 min-w-0 flex items-start">
-                    <div className="relative w-11 sm:w-14 shrink-0 mr-1.5 mt-5 h-[132px] sm:h-[148px] font-num text-[11px] sm:text-[12px] text-slate-400 leading-none pointer-events-none select-none">
+                    <div className="relative w-12 sm:w-14 shrink-0 mr-1.5 mt-5 h-[106px] sm:h-[118px] font-num text-[11px] sm:text-[12px] text-slate-400 leading-none pointer-events-none select-none">
                       {monthAxis.posRatio > 0 && (
                         <span
                           className={`absolute right-0 whitespace-nowrap ${
                             monthPosTopTight ? 'bottom-full mb-0.5' : 'top-0'
                           }`}
                         >
-                          +{fmtInt(monthAxis.posMax)}
+                          +{formatAxisTick(monthAxis.posMax, monthAxisMaxAbs)}
                         </span>
                       )}
                       {monthShowPosHalf && (
@@ -999,7 +1023,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                             top: `${(monthAxis.posRatio / 2) * 100}%`,
                           }}
                         >
-                          +{fmtInt(monthAxis.posHalfTick)}
+                          +{formatAxisTick(monthAxis.posHalfTick, monthAxisMaxAbs)}
                         </span>
                       )}
                       <span
@@ -1028,7 +1052,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                             }%`,
                           }}
                         >
-                          −{fmtInt(monthAxis.negHalfTick)}
+                          −{formatAxisTick(monthAxis.negHalfTick, monthAxisMaxAbs)}
                         </span>
                       )}
                       {monthAxis.negRatio > 0 && (
@@ -1037,14 +1061,14 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                             monthNegBotTight ? 'top-full mt-0.5' : 'bottom-0'
                           }`}
                         >
-                          −{fmtInt(monthAxis.negMax)}
+                          −{formatAxisTick(monthAxis.negMax, monthAxisMaxAbs)}
                         </span>
                       )}
                     </div>
 
                     <div className="flex-1 min-w-0 relative">
                       {/* Horizontal Grid Lines (dynamic 0-axis alignment) */}
-                      <div className="absolute inset-x-0 top-5 h-[132px] sm:h-[148px] pointer-events-none">
+                      <div className="absolute inset-x-0 top-5 h-[106px] sm:h-[118px] pointer-events-none">
                         <div className="absolute inset-x-0 top-0 border-t border-slate-100 dark:border-slate-800/80" />
                         {monthShowPosHalf && (
                           <div
@@ -1086,14 +1110,18 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                       <div className="relative grid grid-cols-6 gap-0.5 sm:gap-1.5">
                         {monthChartData.bars.map((b, idx) => {
                           const isSel = b.ym === month;
-                          const posH =
+                          const posRawPct =
                             monthAxis.posMax > 0
-                              ? Math.min(100, (b.pos / monthAxis.posMax) * 100)
+                              ? (b.pos / monthAxis.posMax) * 100
                               : 0;
-                          const negH =
+                          const negRawPct =
                             monthAxis.negMax > 0
-                              ? Math.min(100, (b.neg / monthAxis.negMax) * 100)
+                              ? (b.neg / monthAxis.negMax) * 100
                               : 0;
+                          const posClipped = posRawPct > 100.1;
+                          const negClipped = negRawPct > 100.1;
+                          const posH = Math.min(100, posRawPct);
+                          const negH = Math.min(100, negRawPct);
                           const posBarH = b.pos > 0 ? Math.max(3, posH) : 0;
                           const negBarH = b.neg > 0 ? Math.max(3, negH) : 0;
                           const [by, bm] = b.ym.split('-');
@@ -1116,7 +1144,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                                   : 'hover:bg-slate-50/90 dark:hover:bg-slate-800/40'
                               }`}
                             >
-                              <div className="w-full h-[132px] sm:h-[148px] mb-5 flex flex-col items-center">
+                              <div className="w-full h-[106px] sm:h-[118px] mb-5 flex flex-col items-center">
                                 <div
                                   className="relative w-full flex items-end justify-center px-2 sm:px-3.5"
                                   style={{
@@ -1136,7 +1164,11 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                                     </span>
                                   )}
                                   <div
-                                    className="w-full max-w-[24px] rounded-t-sm bg-[#10B981] transition-all duration-200"
+                                    className={`w-full max-w-[24px] ${
+                                      posClipped
+                                        ? 'rounded-none border-t-2 border-white/80 dark:border-slate-900/80'
+                                        : 'rounded-t-sm'
+                                    } bg-[#10B981] transition-all duration-100`}
                                     style={{
                                       height: `${posBarH}%`,
                                       minHeight: b.pos > 0 ? '2px' : undefined,
@@ -1150,7 +1182,11 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                                   }}
                                 >
                                   <div
-                                    className="w-full max-w-[24px] rounded-b-sm bg-[#EF5350] transition-all duration-200"
+                                    className={`w-full max-w-[24px] ${
+                                      negClipped
+                                        ? 'rounded-none border-b-2 border-white/80 dark:border-slate-900/80'
+                                        : 'rounded-b-sm'
+                                    } bg-[#EF5350] transition-all duration-100`}
                                     style={{
                                       height: `${negBarH}%`,
                                       minHeight: b.neg > 0 ? '2px' : undefined,
@@ -1213,31 +1249,70 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                   </button>
                 </div>
 
-                <div className="mt-1 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[12px] sm:text-[13px] text-slate-600 dark:text-slate-300">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-xs bg-[#10B981]" />
-                    Vào
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-xs bg-[#EF5350]" />
-                    Ra
-                  </span>
-                  {!isSelectedMonthVisible && (
+                <div className="mt-1 flex items-center justify-between gap-2 text-[12px] sm:text-[13px] text-slate-600 dark:text-slate-300">
+                  <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 min-w-0">
+                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                      <span className="w-2.5 h-2.5 rounded-xs bg-[#10B981]" />
+                      Vào
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                      <span className="w-2.5 h-2.5 rounded-xs bg-[#EF5350]" />
+                      Ra
+                    </span>
+                    {!isSelectedMonthVisible && (
+                      <button
+                        type="button"
+                        onClick={() => setWindowEnd(month)}
+                        className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[12px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                      >
+                        Về T{mNum}/{yNum}
+                      </button>
+                    )}
+                  </div>
+
+                  <div
+                    className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800/80 shrink-0"
+                    title="Thu phóng chiều cao cột (hoặc chụm 2 ngón / Ctrl + lăn chuột)"
+                  >
                     <button
                       type="button"
-                      onClick={() => setWindowEnd(month)}
-                      className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[12px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                      onClick={() => monthZoom.stepZoom(1 / 1.35)}
+                      aria-label="Thu thấp cột"
+                      className="w-6 h-5 rounded flex items-center justify-center text-slate-500 hover:bg-white dark:hover:bg-slate-700 cursor-pointer"
                     >
-                      Về T{mNum}/{yNum}
+                      <Minus className="w-3 h-3" />
                     </button>
-                  )}
+                    <button
+                      type="button"
+                      onClick={monthZoom.resetZoom}
+                      disabled={!monthZoom.isZoomed}
+                      aria-label="Đặt lại tỉ lệ trục Y"
+                      className={`min-w-[34px] h-5 px-1 rounded font-num text-[11px] font-semibold leading-none transition-colors ${
+                        monthZoom.isZoomed
+                          ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white cursor-pointer'
+                          : 'text-slate-400 cursor-default'
+                      }`}
+                    >
+                      {monthZoom.yZoom.toFixed(1).replace(/\.0$/, '')}×
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => monthZoom.stepZoom(1.35)}
+                      aria-label="Phóng cao cột"
+                      className="w-6 h-5 rounded flex items-center justify-center text-slate-500 hover:bg-white dark:hover:bg-slate-700 cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" />
+                    </button>
+                  </div>
                 </div>
               </div>
             ) : (
               /* Pinned 7-Group Full-History Chart (Theo tài khoản) + Sub-account tabs */
               <div className="space-y-2">
                 <div
-                  className="select-none"
+                  ref={groupZoom.setPlotRef}
+                  className="select-none touch-pan-x touch-pan-y"
+                  onDoubleClick={groupZoom.resetZoom}
                   onTouchStart={(e) => {
                     if (groupChartAll.bars.length <= 7 || e.touches.length !== 1) {
                       chartSwipeRef.current = null;
@@ -1256,7 +1331,8 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                     if (
                       groupChartAll.bars.length <= 7 ||
                       !start ||
-                      e.changedTouches.length !== 1
+                      e.changedTouches.length !== 1 ||
+                      groupZoom.recentlyPinched()
                     )
                       return;
                     const t = e.changedTouches[0];
@@ -1272,6 +1348,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                     }
                   }}
                   onWheel={(e) => {
+                    if (e.ctrlKey || e.metaKey) return;
                     if (groupChartAll.bars.length <= 7) return;
                     const useHorizontal =
                       Math.abs(e.deltaX) > Math.abs(e.deltaY) &&
@@ -1305,37 +1382,37 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
 
                     {/* Y-Axis + 7 Clickable Account Group Columns */}
                     <div className="flex-1 min-w-0 flex items-start">
-                      <div className="relative w-[54px] sm:w-16 shrink-0 mr-1.5 mt-5 h-[132px] sm:h-[148px] font-num text-[11px] sm:text-[12px] text-slate-400 leading-none pointer-events-none select-none">
-                        {groupAxis.posRatio > 0 && (
+                      <div className="relative w-[54px] sm:w-16 shrink-0 mr-1.5 mt-5 h-[106px] sm:h-[118px] font-num text-[11px] sm:text-[12px] text-slate-400 leading-none pointer-events-none select-none">
+                        {scaledGroupAxis.posRatio > 0 && (
                           <span
                             className={`absolute right-0 whitespace-nowrap ${
                               groupPosTopTight ? 'bottom-full mb-0.5' : 'top-0'
                             }`}
                           >
-                            +{fmtInt(groupAxis.posMax)}
+                            +{formatAxisTick(scaledGroupAxis.posMax, groupAxisMaxAbs)}
                           </span>
                         )}
                         {groupShowPosHalf && (
                           <span
                             className="absolute right-0 -translate-y-1/2 whitespace-nowrap"
                             style={{
-                              top: `${(groupAxis.posRatio / 2) * 100}%`,
+                              top: `${(scaledGroupAxis.posRatio / 2) * 100}%`,
                             }}
                           >
-                            +{fmtInt(groupAxis.posHalfTick)}
+                            +{formatAxisTick(scaledGroupAxis.posHalfTick, groupAxisMaxAbs)}
                           </span>
                         )}
                         <span
                           className={`absolute right-0 font-semibold text-slate-500 whitespace-nowrap ${
-                            groupAxis.posRatio === 0
+                            scaledGroupAxis.posRatio === 0
                               ? 'top-0'
-                              : groupAxis.negRatio === 0
+                              : scaledGroupAxis.negRatio === 0
                               ? 'bottom-0'
                               : '-translate-y-1/2'
                           }`}
                           style={
-                            groupAxis.posRatio > 0 && groupAxis.negRatio > 0
-                              ? { top: `${groupAxis.posRatio * 100}%` }
+                            scaledGroupAxis.posRatio > 0 && scaledGroupAxis.negRatio > 0
+                              ? { top: `${scaledGroupAxis.posRatio * 100}%` }
                               : undefined
                           }
                         >
@@ -1346,48 +1423,48 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                             className="absolute right-0 -translate-y-1/2 whitespace-nowrap"
                             style={{
                               top: `${
-                                (groupAxis.posRatio + groupAxis.negRatio / 2) *
+                                (scaledGroupAxis.posRatio + scaledGroupAxis.negRatio / 2) *
                                 100
                               }%`,
                             }}
                           >
-                            −{fmtInt(groupAxis.negHalfTick)}
+                            −{formatAxisTick(scaledGroupAxis.negHalfTick, groupAxisMaxAbs)}
                           </span>
                         )}
-                        {groupAxis.negRatio > 0 && (
+                        {scaledGroupAxis.negRatio > 0 && (
                           <span
                             className={`absolute right-0 whitespace-nowrap ${
                               groupNegBotTight ? 'top-full mt-0.5' : 'bottom-0'
                             }`}
                           >
-                            −{fmtInt(groupAxis.negMax)}
+                            −{formatAxisTick(scaledGroupAxis.negMax, groupAxisMaxAbs)}
                           </span>
                         )}
                       </div>
 
                       <div className="flex-1 min-w-0 relative">
                         {/* Horizontal Grid Lines (dynamic 0-axis alignment) */}
-                        <div className="absolute inset-x-0 top-5 h-[132px] sm:h-[148px] pointer-events-none">
+                        <div className="absolute inset-x-0 top-5 h-[106px] sm:h-[118px] pointer-events-none">
                           <div className="absolute inset-x-0 top-0 border-t border-slate-100 dark:border-slate-800/80" />
                           {groupShowPosHalf && (
                             <div
                               className="absolute inset-x-0 border-t border-dashed border-slate-100 dark:border-slate-800/80"
                               style={{
-                                top: `${(groupAxis.posRatio / 2) * 100}%`,
+                                top: `${(scaledGroupAxis.posRatio / 2) * 100}%`,
                               }}
                             />
                           )}
                           <div
                             className={`absolute inset-x-0 border-t border-slate-300 dark:border-slate-600 ${
-                              groupAxis.posRatio === 0
+                              scaledGroupAxis.posRatio === 0
                                 ? 'top-0'
-                                : groupAxis.negRatio === 0
+                                : scaledGroupAxis.negRatio === 0
                                 ? 'bottom-0'
                                 : ''
                             }`}
                             style={
-                              groupAxis.posRatio > 0 && groupAxis.negRatio > 0
-                                ? { top: `${groupAxis.posRatio * 100}%` }
+                              scaledGroupAxis.posRatio > 0 && scaledGroupAxis.negRatio > 0
+                                ? { top: `${scaledGroupAxis.posRatio * 100}%` }
                                 : undefined
                             }
                           />
@@ -1396,8 +1473,8 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                               className="absolute inset-x-0 border-t border-dashed border-slate-100 dark:border-slate-800/80"
                               style={{
                                 top: `${
-                                  (groupAxis.posRatio +
-                                    groupAxis.negRatio / 2) *
+                                  (scaledGroupAxis.posRatio +
+                                    scaledGroupAxis.negRatio / 2) *
                                   100
                                 }%`,
                               }}
@@ -1418,20 +1495,18 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                         >
                           {visibleGroupBars.map((b, idx) => {
                             const isSel = b.group.id === selectedGroupId;
-                            const posH =
-                              groupAxis.posMax > 0
-                                ? Math.min(
-                                    100,
-                                    (b.pos / groupAxis.posMax) * 100
-                                  )
+                            const posRawPct =
+                              scaledGroupAxis.posMax > 0
+                                ? (b.pos / scaledGroupAxis.posMax) * 100
                                 : 0;
-                            const negH =
-                              groupAxis.negMax > 0
-                                ? Math.min(
-                                    100,
-                                    (b.neg / groupAxis.negMax) * 100
-                                  )
+                            const negRawPct =
+                              scaledGroupAxis.negMax > 0
+                                ? (b.neg / scaledGroupAxis.negMax) * 100
                                 : 0;
+                            const posClipped = posRawPct > 100.1;
+                            const negClipped = negRawPct > 100.1;
+                            const posH = Math.min(100, posRawPct);
+                            const negH = Math.min(100, negRawPct);
                             const posBarH = b.pos > 0 ? Math.max(3, posH) : 0;
                             const negBarH = b.neg > 0 ? Math.max(3, negH) : 0;
                             const [line1, line2] = b.lines;
@@ -1454,11 +1529,11 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                                     : 'hover:bg-slate-50/90 dark:hover:bg-slate-800/40'
                                 }`}
                               >
-                                <div className="w-full h-[132px] sm:h-[148px] mb-5 flex flex-col items-center">
+                                <div className="w-full h-[106px] sm:h-[118px] mb-5 flex flex-col items-center">
                                   <div
                                     className="relative w-full flex items-end justify-center px-1 sm:px-3"
                                     style={{
-                                      height: `${groupAxis.posRatio * 100}%`,
+                                      height: `${scaledGroupAxis.posRatio * 100}%`,
                                     }}
                                   >
                                     {isSel && (
@@ -1474,7 +1549,11 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                                       </span>
                                     )}
                                     <div
-                                      className="w-full max-w-[22px] rounded-t-sm bg-[#2563EB] transition-all duration-200"
+                                      className={`w-full max-w-[22px] ${
+                                        posClipped
+                                          ? 'rounded-none border-t-2 border-white/80 dark:border-slate-900/80'
+                                          : 'rounded-t-sm'
+                                      } bg-[#2563EB] transition-all duration-100`}
                                       style={{
                                         height: `${posBarH}%`,
                                         minHeight: b.pos > 0 ? '2px' : undefined,
@@ -1484,11 +1563,15 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                                   <div
                                     className="relative w-full flex items-start justify-center px-1 sm:px-3"
                                     style={{
-                                      height: `${groupAxis.negRatio * 100}%`,
+                                      height: `${scaledGroupAxis.negRatio * 100}%`,
                                     }}
                                   >
                                     <div
-                                      className="w-full max-w-[22px] rounded-b-sm bg-[#F97316] transition-all duration-200"
+                                      className={`w-full max-w-[22px] ${
+                                        negClipped
+                                          ? 'rounded-none border-b-2 border-white/80 dark:border-slate-900/80'
+                                          : 'rounded-b-sm'
+                                      } bg-[#F97316] transition-all duration-100`}
                                       style={{
                                         height: `${negBarH}%`,
                                         minHeight: b.neg > 0 ? '2px' : undefined,
@@ -1553,33 +1636,70 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                     )}
                   </div>
 
-                  <div className="mt-1 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[12px] sm:text-[13px] text-slate-600 dark:text-slate-300">
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="w-2.5 h-2.5 rounded-xs bg-[#2563EB]" />
-                      Vào
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="w-2.5 h-2.5 rounded-xs bg-[#F97316]" />
-                      Ra
-                    </span>
-                    {!isSelectedGroupVisible && selectedGroupBar && (
+                  <div className="mt-1 flex items-center justify-between gap-2 text-[12px] sm:text-[13px] text-slate-600 dark:text-slate-300">
+                    <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 min-w-0">
+                      <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                        <span className="w-2.5 h-2.5 rounded-xs bg-[#2563EB]" />
+                        Vào
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                        <span className="w-2.5 h-2.5 rounded-xs bg-[#F97316]" />
+                        Ra
+                      </span>
+                      {!isSelectedGroupVisible && selectedGroupBar && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const idx = groupChartAll.bars.findIndex(
+                              (b) => b.group.id === selectedGroupId
+                            );
+                            if (idx >= 0) {
+                              setGroupWindowStart(
+                                Math.min(idx, maxGroupWindowStart)
+                              );
+                            }
+                          }}
+                          className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[12px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                        >
+                          Về {selectedGroupBar.group.ten}
+                        </button>
+                      )}
+                    </div>
+
+                    <div
+                      className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800/80 shrink-0"
+                      title="Thu phóng chiều cao cột (hoặc chụm 2 ngón / Ctrl + lăn chuột)"
+                    >
                       <button
                         type="button"
-                        onClick={() => {
-                          const idx = groupChartAll.bars.findIndex(
-                            (b) => b.group.id === selectedGroupId
-                          );
-                          if (idx >= 0) {
-                            setGroupWindowStart(
-                              Math.min(idx, maxGroupWindowStart)
-                            );
-                          }
-                        }}
-                        className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[12px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                        onClick={() => groupZoom.stepZoom(1 / 1.35)}
+                        aria-label="Thu thấp cột"
+                        className="w-6 h-5 rounded flex items-center justify-center text-slate-500 hover:bg-white dark:hover:bg-slate-700 cursor-pointer"
                       >
-                        Về {selectedGroupBar.group.ten}
+                        <Minus className="w-3 h-3" />
                       </button>
-                    )}
+                      <button
+                        type="button"
+                        onClick={groupZoom.resetZoom}
+                        disabled={!groupZoom.isZoomed}
+                        aria-label="Đặt lại tỉ lệ trục Y"
+                        className={`min-w-[34px] h-5 px-1 rounded font-num text-[11px] font-semibold leading-none transition-colors ${
+                          groupZoom.isZoomed
+                            ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white cursor-pointer'
+                            : 'text-slate-400 cursor-default'
+                        }`}
+                      >
+                        {groupZoom.yZoom.toFixed(1).replace(/\.0$/, '')}×
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => groupZoom.stepZoom(1.35)}
+                        aria-label="Phóng cao cột"
+                        className="w-6 h-5 rounded flex items-center justify-center text-slate-500 hover:bg-white dark:hover:bg-slate-700 cursor-pointer"
+                      >
+                        <Plus className="w-3 h-3" />
+                      </button>
+                    </div>
                   </div>
                 </div>
 
