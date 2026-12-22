@@ -555,9 +555,12 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
     [visibleGroups]
   );
 
+  const showMonthRunningBalances = viewMode === 'month' && !filteredAcc;
+  const showRowRunningBalance = !!filteredAcc || showMonthRunningBalances;
+
   const ledgerForFilter = useMemo(
-    () => (filteredAcc ? computeLedger(D, q) : null),
-    [D, q, filteredAcc]
+    () => (showRowRunningBalance ? computeLedger(D, q) : null),
+    [D, q, showRowRunningBalance]
   );
 
   const filteredAccBalances = useMemo(() => {
@@ -581,6 +584,43 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
     });
     return map;
   }, [D, q, filteredAcc, who, rows, ledgerForFilter, bcData]);
+
+  // Running balance for each visible row's source account (t.tai_khoan_id) in Sổ → Tháng
+  const monthRowBalances = useMemo(() => {
+    const map = new Map<string, number>();
+    if (!showMonthRunningBalances) return map;
+    const byAccUser = new Map<string, Transaction[]>();
+    for (const g of visibleGroups) {
+      for (const t of g.items) {
+        if (!t.tai_khoan_id) continue;
+        const key = `${t.tai_khoan_id}|${t.nguoi_id}`;
+        const list = byAccUser.get(key);
+        if (list) list.push(t);
+        else byAccUser.set(key, [t]);
+      }
+    }
+    byAccUser.forEach((txs, key) => {
+      const sep = key.indexOf('|');
+      const accId = key.slice(0, sep);
+      const uid = key.slice(sep + 1);
+      const acc = accById(D, accId);
+      if (!acc) return;
+      const fallbackNat =
+        uid === D.me.id
+          ? ledgerForFilter?.liveBalanceByAcc[acc.id]?.co
+            ? ledgerForFilter.liveBalanceByAcc[acc.id].nat
+            : null
+          : bcData?.tai_khoan.find(
+              (x) => x.id === acc.id && x.nguoi_id === uid
+            )?.nat ?? null;
+      const userMap = accountRunningBalances(D, q, acc, uid, fallbackNat);
+      for (const t of txs) {
+        const val = userMap.get(t.id);
+        if (val !== undefined) map.set(t.id, val);
+      }
+    });
+    return map;
+  }, [D, q, showMonthRunningBalances, visibleGroups, ledgerForFilter, bcData]);
 
   const [yNum, mNum] = month.split('-').map(Number);
   const hasSearchFilter =
@@ -667,6 +707,9 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
           transferOutStr = '−' + outAmtStr;
           transferInStr = '+' + inAmtStr;
         }
+      } else if (viewMode === 'month' && !effectiveAccId) {
+        amountStr = '−' + outAmtStr;
+        amountClass = 'text-[#E53935] dark:text-[#FF6B6B]';
       } else {
         transferOutStr = '−' + outAmtStr;
         transferInStr = '+' + inAmtStr;
@@ -1811,6 +1854,8 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                     const d = renderTxDisplay(t);
                     const afterBal = filteredAcc
                       ? filteredAccBalances.get(t.id)
+                      : showMonthRunningBalances
+                      ? monthRowBalances.get(t.id)
                       : undefined;
 
                     return (
@@ -1857,7 +1902,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                               >
                                 {d.amountStr}
                               </div>
-                              {filteredAcc && (
+                              {showRowRunningBalance && (
                                 <div
                                   className={`font-num text-[13px] font-medium ${
                                     afterBal === undefined
