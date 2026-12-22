@@ -9,13 +9,9 @@ export const fmtInt = (n: number) => nfd.format(Math.round(n) || 0);
 export const dong = (n: number) => nfd.format(Math.round(n * 1000)) + 'đ';
 
 export function numRaw(s: string | number): number {
-  let str = String(s).trim().replace(/\s/g, '');
+  const str = String(s).trim().replace(/\s/g, '').replace(/,/g, '.');
   if (!str) return NaN;
-  if (str.indexOf('.') >= 0 || /^-?\d{1,3}(,\d{3})+$/.test(str)) {
-    str = str.replace(/,/g, '');
-  } else {
-    str = str.replace(',', '.');
-  }
+  if (!/^-?(\d+\.?\d*|\.\d+)$/.test(str)) return NaN;
   return parseFloat(str);
 }
 
