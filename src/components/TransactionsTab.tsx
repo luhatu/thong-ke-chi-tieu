@@ -783,24 +783,24 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
     [monthChartData.axis, monthZoom.yZoom]
   );
   const monthAxisMaxAbs = Math.max(monthAxis.posMax, monthAxis.negMax);
-  const monthShowPosHalf = monthAxis.posRatio >= 0.3;
-  const monthShowNegHalf = monthAxis.negRatio >= 0.3;
+  const monthShowPosHalf = monthAxis.posRatio >= 0.38;
+  const monthShowNegHalf = monthAxis.negRatio >= 0.38;
   const monthPosTopTight =
-    monthAxis.posRatio > 0 && monthAxis.posRatio < 0.14;
+    monthAxis.posRatio > 0 && monthAxis.posRatio < 0.18;
   const monthNegBotTight =
-    monthAxis.negRatio > 0 && monthAxis.negRatio < 0.14;
+    monthAxis.negRatio > 0 && monthAxis.negRatio < 0.18;
 
   const scaledGroupAxis = useMemo(
     () => scaleDynamicAxis(groupAxis, groupZoom.yZoom),
     [groupAxis, groupZoom.yZoom]
   );
   const groupAxisMaxAbs = Math.max(scaledGroupAxis.posMax, scaledGroupAxis.negMax);
-  const groupShowPosHalf = scaledGroupAxis.posRatio >= 0.3;
-  const groupShowNegHalf = scaledGroupAxis.negRatio >= 0.3;
+  const groupShowPosHalf = scaledGroupAxis.posRatio >= 0.38;
+  const groupShowNegHalf = scaledGroupAxis.negRatio >= 0.38;
   const groupPosTopTight =
-    scaledGroupAxis.posRatio > 0 && scaledGroupAxis.posRatio < 0.14;
+    scaledGroupAxis.posRatio > 0 && scaledGroupAxis.posRatio < 0.18;
   const groupNegBotTight =
-    scaledGroupAxis.negRatio > 0 && scaledGroupAxis.negRatio < 0.14;
+    scaledGroupAxis.negRatio > 0 && scaledGroupAxis.negRatio < 0.18;
 
   return (
     <div className="flex flex-col h-full">
@@ -1032,6 +1032,13 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                   shiftMonthWindow3(delta > 0 ? 1 : -1);
                 }}
               >
+                {/* Chart Title matching Biểu đồ → Thu chi */}
+                <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 mb-1 px-0.5">
+                  <h2 className="text-[15px] sm:text-[16px] font-bold text-slate-900 dark:text-white shrink-0">
+                    Vào-Ra
+                  </h2>
+                </div>
+
                 <div className="flex items-center gap-0.5 sm:gap-1">
                   <button
                     type="button"
@@ -1049,7 +1056,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
 
                   {/* Y-Axis + 6 Clickable Month Columns */}
                   <div className="flex-1 min-w-0 flex items-start">
-                    <div className="relative w-12 sm:w-14 shrink-0 mr-1.5 mt-5 h-[106px] sm:h-[118px] font-num text-[11px] sm:text-[12px] text-slate-400 leading-none pointer-events-none select-none">
+                    <div className="relative w-12 sm:w-14 shrink-0 mr-1.5 mt-5 h-[85px] sm:h-[94px] font-num text-[11px] sm:text-[12px] text-slate-400 leading-none pointer-events-none select-none">
                       {monthAxis.posRatio > 0 && (
                         <span
                           className={`absolute right-0 whitespace-nowrap ${
@@ -1111,7 +1118,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
 
                     <div className="flex-1 min-w-0 relative">
                       {/* Horizontal Grid Lines (dynamic 0-axis alignment) */}
-                      <div className="absolute inset-x-0 top-5 h-[106px] sm:h-[118px] pointer-events-none">
+                      <div className="absolute inset-x-0 top-5 h-[85px] sm:h-[94px] pointer-events-none">
                         <div className="absolute inset-x-0 top-0 border-t border-slate-100 dark:border-slate-800/80" />
                         {monthShowPosHalf && (
                           <div
@@ -1187,7 +1194,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                                   : 'hover:bg-slate-50/90 dark:hover:bg-slate-800/40'
                               }`}
                             >
-                              <div className="w-full h-[106px] sm:h-[118px] mb-5 flex flex-col items-center">
+                              <div className="w-full h-[85px] sm:h-[94px] mb-5 flex flex-col items-center">
                                 <div
                                   className="relative w-full flex items-end justify-center px-2 sm:px-3.5"
                                   style={{
@@ -1406,6 +1413,13 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                     shiftGroupWindow(delta > 0 ? 1 : -1);
                   }}
                 >
+                  {/* Chart Title matching Biểu đồ → Thu chi */}
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 mb-1 px-0.5">
+                    <h2 className="text-[15px] sm:text-[16px] font-bold text-slate-900 dark:text-white shrink-0">
+                      Vào-Ra
+                    </h2>
+                  </div>
+
                   <div className="flex items-center gap-0.5 sm:gap-1">
                     {groupChartAll.bars.length > 7 && (
                       <button
@@ -1425,7 +1439,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
 
                     {/* Y-Axis + 7 Clickable Account Group Columns */}
                     <div className="flex-1 min-w-0 flex items-start">
-                      <div className="relative w-[54px] sm:w-16 shrink-0 mr-1.5 mt-5 h-[106px] sm:h-[118px] font-num text-[11px] sm:text-[12px] text-slate-400 leading-none pointer-events-none select-none">
+                      <div className="relative w-[54px] sm:w-16 shrink-0 mr-1.5 mt-5 h-[85px] sm:h-[94px] font-num text-[11px] sm:text-[12px] text-slate-400 leading-none pointer-events-none select-none">
                         {scaledGroupAxis.posRatio > 0 && (
                           <span
                             className={`absolute right-0 whitespace-nowrap ${
@@ -1487,7 +1501,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
 
                       <div className="flex-1 min-w-0 relative">
                         {/* Horizontal Grid Lines (dynamic 0-axis alignment) */}
-                        <div className="absolute inset-x-0 top-5 h-[106px] sm:h-[118px] pointer-events-none">
+                        <div className="absolute inset-x-0 top-5 h-[85px] sm:h-[94px] pointer-events-none">
                           <div className="absolute inset-x-0 top-0 border-t border-slate-100 dark:border-slate-800/80" />
                           {groupShowPosHalf && (
                             <div
@@ -1572,7 +1586,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                                     : 'hover:bg-slate-50/90 dark:hover:bg-slate-800/40'
                                 }`}
                               >
-                                <div className="w-full h-[106px] sm:h-[118px] mb-5 flex flex-col items-center">
+                                <div className="w-full h-[85px] sm:h-[94px] mb-5 flex flex-col items-center">
                                   <div
                                     className="relative w-full flex items-end justify-center px-1 sm:px-3"
                                     style={{

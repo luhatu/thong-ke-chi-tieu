@@ -149,7 +149,7 @@ function AppInner() {
     Record<string, { acc?: string; dm?: string; to?: string }>
   >(() => LS.get('ctgd_last2', {}));
 
-  const [tab, setTab] = useState<AppTab>('stats');
+  const [tab, setTab] = useState<AppTab>('trans');
   const [settingsSection, setSettingsSection] = useState<
     'tk' | 'chi' | 'thu' | 'kh'
   >('tk');
@@ -793,8 +793,8 @@ function AppInner() {
     icon: React.ComponentType<{ className?: string }>;
     badge?: number;
   }[] = [
-    { id: 'stats', label: 'Biểu đồ', icon: BarChart3 },
     { id: 'trans', label: 'Sổ', icon: BookOpen },
+    { id: 'stats', label: 'Biểu đồ', icon: BarChart3 },
     { id: 'accounts', label: 'Tài sản', icon: Wallet, badge: pendingCnCount },
     { id: 'more', label: 'Khác', icon: Settings },
   ];

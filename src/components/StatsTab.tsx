@@ -733,10 +733,10 @@ export const StatsTab: React.FC<StatsTabProps> = ({
     [chartData.axis, yZoom]
   );
   const axisMaxAbs = Math.max(axis.posMax, axis.negMax);
-  const showPosHalf = axis.posRatio >= 0.3;
-  const showNegHalf = axis.negRatio >= 0.3;
-  const posTopTight = axis.posRatio > 0 && axis.posRatio < 0.14;
-  const negBotTight = axis.negRatio > 0 && axis.negRatio < 0.14;
+  const showPosHalf = axis.posRatio >= 0.38;
+  const showNegHalf = axis.negRatio >= 0.38;
+  const posTopTight = axis.posRatio > 0 && axis.posRatio < 0.18;
+  const negBotTight = axis.negRatio > 0 && axis.negRatio < 0.18;
 
   return (
     <div className="flex flex-col h-full">
@@ -900,7 +900,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
               {/* Y-Axis + 6 Columns */}
               <div className="flex-1 min-w-0 flex items-start">
                 {/* Y-Axis labels aligned strictly to dynamic asymmetric plot zones */}
-                <div className="relative w-12 sm:w-14 shrink-0 mr-1.5 mt-5 h-[106px] sm:h-[118px] font-num text-[11px] sm:text-[12px] text-slate-400 leading-none pointer-events-none select-none">
+                <div className="relative w-12 sm:w-14 shrink-0 mr-1.5 mt-5 h-[85px] sm:h-[94px] font-num text-[11px] sm:text-[12px] text-slate-400 leading-none pointer-events-none select-none">
                   {axis.posRatio > 0 && (
                     <span
                       className={`absolute right-0 whitespace-nowrap ${
@@ -957,8 +957,8 @@ export const StatsTab: React.FC<StatsTabProps> = ({
 
                 {/* Plot Columns */}
                 <div className="flex-1 min-w-0 relative">
-                  {/* Horizontal Grid Lines across the 106px/118px plot area */}
-                  <div className="absolute inset-x-0 top-5 h-[106px] sm:h-[118px] pointer-events-none">
+                  {/* Horizontal Grid Lines across the 85px/94px plot area */}
+                  <div className="absolute inset-x-0 top-5 h-[85px] sm:h-[94px] pointer-events-none">
                     <div className="absolute inset-x-0 top-0 border-t border-slate-100 dark:border-slate-800/80" />
                     {showPosHalf && (
                       <div
@@ -1026,8 +1026,8 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                               : 'hover:bg-slate-50/90 dark:hover:bg-slate-800/40'
                           }`}
                         >
-                          {/* Dynamic positive + negative zones = 106px / 118px */}
-                          <div className="w-full h-[106px] sm:h-[118px] mb-5 flex flex-col items-center">
+                          {/* Dynamic positive + negative zones = 85px / 94px */}
+                          <div className="w-full h-[85px] sm:h-[94px] mb-5 flex flex-col items-center">
                             <div
                               className="relative w-full flex items-end justify-center px-1.5 sm:px-3"
                               style={{ height: `${axis.posRatio * 100}%` }}
