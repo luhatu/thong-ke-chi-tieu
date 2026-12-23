@@ -974,12 +974,13 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
         )}
       </div>
 
-      {/* Pinned Chart Area (only when search bar is closed) */}
-      {!searchOpen && (
-        <div className="bg-white dark:bg-[#182026] border-b border-slate-200 dark:border-slate-800 px-3 sm:px-4 pt-2 pb-2">
-          <div className="max-w-5xl mx-auto space-y-2">
-            {viewMode === 'month' ? (
-              /* Pinned 6-Month Diverging Column Chart (Trong tháng) */
+      {/* Scrollable Body: chart scrolls up with the transaction list, matching Biểu đồ tab */}
+      <div className="flex-1 overflow-y-auto overflow-x-hidden p-2 sm:p-4 pb-24 lg:pb-8">
+        <div className="max-w-5xl mx-auto space-y-2 sm:space-y-2.5">
+          {!searchOpen && (
+            <div className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 p-2.5 sm:p-3.5 space-y-2">
+              {viewMode === 'month' ? (
+              /* 6-Month Diverging Column Chart (Tháng) */
               <div
                 ref={monthZoom.setPlotRef}
                 className="select-none touch-pan-x touch-pan-y"
@@ -1795,14 +1796,10 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                   </div>
                 )}
               </div>
-            )}
-          </div>
-        </div>
-      )}
+              )}
+            </div>
+          )}
 
-      {/* Scrollable Body (NO horizontal touch swipe here) */}
-      <div className="flex-1 overflow-y-auto overflow-x-hidden p-2 sm:p-4 pb-24 lg:pb-8">
-        <div className="max-w-5xl mx-auto space-y-1.5">
           {pendingCnCount > 0 && onGoAccounts && (
             <button
               type="button"
