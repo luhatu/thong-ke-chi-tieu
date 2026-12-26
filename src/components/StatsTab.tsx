@@ -15,12 +15,15 @@ import {
 } from '../lib/format';
 import { useYAxisZoom } from '../lib/useYAxisZoom';
 import {
+  accById,
+  accName,
   balanceAtDate,
   byTT,
   catColor,
   dmById,
   loaiIdx,
   mainsTk,
+  uname,
   viewGd,
 } from '../lib/ledger';
 
@@ -35,12 +38,27 @@ interface StatsTabProps {
   onRequestMonthsAssets: (reqs: { ym: string; cutoffDate: string }[]) => void;
 }
 
+interface FlowSubUser {
+  userId: string;
+  userName: string;
+  sum: number;
+}
+
+interface FlowSubItem {
+  id: string;
+  name: string;
+  sum: number;
+  users?: FlowSubUser[];
+  subtitle?: string;
+}
+
 interface FlowGroup {
   id: string;
   name: string;
   color: string;
   sum: number;
   pct: number;
+  items: FlowSubItem[];
 }
 
 function computeFlowBreakdown(
@@ -51,7 +69,7 @@ function computeFlowBreakdown(
   who: 'me' | 'all',
   includeAdj: boolean
 ): { groups: FlowGroup[]; total: number } {
-  const byTop: Record<string, number> = {};
+  const byTop: Record<string, Transaction[]> = {};
   let tot = 0;
 
   for (const t of allTxs) {
@@ -66,18 +84,90 @@ function computeFlowBreakdown(
     }
     const d = dmById(D, t.danh_muc_id);
     const top = d ? d.parent_id || d.id : '?';
-    byTop[top] = (byTop[top] || 0) + t.so_tien_kvnd;
+    if (!byTop[top]) byTop[top] = [];
+    byTop[top].push(t);
     tot += t.so_tien_kvnd;
   }
 
   const groups = Object.keys(byTop)
-    .map((topId) => ({
-      id: topId,
-      name: dmById(D, topId)?.ten || '?',
-      color: catColor(D, topId),
-      sum: r1(byTop[topId]),
-      pct: tot > 0 ? (byTop[topId] / tot) * 100 : 0,
-    }))
+    .map((topId) => {
+      const txs = byTop[topId];
+      const topName = dmById(D, topId)?.ten || '?';
+      const rawSum = txs.reduce((s, t) => s + t.so_tien_kvnd, 0);
+      const hasSubCats = txs.some((t) => {
+        const d = dmById(D, t.danh_muc_id);
+        return !!(d && d.parent_id);
+      });
+
+      let items: FlowSubItem[];
+      if (hasSubCats) {
+        const bySub: Record<
+          string,
+          { name: string; sum: number; byUser: Record<string, number> }
+        > = {};
+        for (const t of txs) {
+          const d = dmById(D, t.danh_muc_id);
+          const isSub = !!(d && d.parent_id);
+          const subKey = isSub ? d!.id : topId;
+          if (!bySub[subKey]) {
+            bySub[subKey] = {
+              name: isSub ? d!.ten : `${topName} (chung)`,
+              sum: 0,
+              byUser: {},
+            };
+          }
+          bySub[subKey].sum += t.so_tien_kvnd;
+          bySub[subKey].byUser[t.nguoi_id] =
+            (bySub[subKey].byUser[t.nguoi_id] || 0) + t.so_tien_kvnd;
+        }
+        items = Object.keys(bySub)
+          .map((subId) => ({
+            id: subId,
+            name: bySub[subId].name,
+            sum: r1(bySub[subId].sum),
+            users: Object.keys(bySub[subId].byUser).map((uid) => ({
+              userId: uid,
+              userName: uname(D, uid),
+              sum: r1(bySub[subId].byUser[uid]),
+            })),
+          }))
+          .sort((a, b) => b.sum - a.sum);
+      } else {
+        items = txs
+          .slice()
+          .sort(
+            (a, b) =>
+              b.ngay.localeCompare(a.ngay) || b.id.localeCompare(a.id)
+          )
+          .map((t) => {
+            const acc = accById(D, t.tai_khoan_id);
+            const fallbackName = t.la_dieu_chinh
+              ? 'Chưa đối soát'
+              : topName;
+            const title = t.ghi_chu?.trim() || fallbackName;
+            const parts = [
+              dateShort(t.ngay),
+              acc ? accName(D, acc) : '',
+              uname(D, t.nguoi_id),
+            ].filter(Boolean);
+            return {
+              id: t.id,
+              name: title,
+              sum: r1(t.so_tien_kvnd),
+              subtitle: parts.join(' · '),
+            };
+          });
+      }
+
+      return {
+        id: topId,
+        name: topName,
+        color: catColor(D, topId),
+        sum: r1(rawSum),
+        pct: tot > 0 ? (rawSum / tot) * 100 : 0,
+        items,
+      };
+    })
     .sort((a, b) => b.sum - a.sum);
 
   return { groups, total: r1(tot) };
@@ -366,6 +456,9 @@ interface FlowDonutCardProps {
   totalColorClass: string;
   groups: FlowGroup[];
   emptyText: string;
+  expandPrefix: string;
+  expanded: Record<string, boolean>;
+  onToggleExpand: (key: string, nextOpen: boolean) => void;
 }
 
 const FlowDonutCard: React.FC<FlowDonutCardProps> = ({
@@ -374,6 +467,9 @@ const FlowDonutCard: React.FC<FlowDonutCardProps> = ({
   totalColorClass,
   groups,
   emptyText,
+  expandPrefix,
+  expanded,
+  onToggleExpand,
 }) => {
   return (
     <div className="bg-white dark:bg-[#182026] rounded-2xl border border-slate-200 dark:border-slate-800 p-3 sm:p-4 overflow-hidden">
@@ -395,36 +491,90 @@ const FlowDonutCard: React.FC<FlowDonutCardProps> = ({
             </p>
           ) : (
             <div className="divide-y divide-slate-100 dark:divide-slate-800">
-              {groups.map((g) => (
-                <div key={g.id} className="py-2 first:pt-0 last:pb-0">
-                  <div className="flex items-center justify-between gap-2 mb-1">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span
-                        className="w-2.5 h-2.5 rounded-full shrink-0"
-                        style={{ backgroundColor: g.color }}
-                      />
-                      <span className="text-[14.5px] font-semibold text-slate-900 dark:text-white truncate leading-tight">
-                        {g.name}
-                      </span>
-                      <span className="font-num text-[13px] text-slate-400 shrink-0 leading-tight">
-                        {g.pct.toFixed(1)}%
-                      </span>
-                    </div>
-                    <span className="font-num text-[14.5px] font-bold text-slate-900 dark:text-white shrink-0 leading-tight">
-                      {fmtInt(g.sum)}
-                    </span>
+              {groups.map((g) => {
+                const key = `${expandPrefix}${g.id}`;
+                const isCollapsed = expanded[key] !== true;
+                return (
+                  <div key={g.id}>
+                    <button
+                      type="button"
+                      onClick={() => onToggleExpand(key, isCollapsed)}
+                      className="w-full py-2 first:pt-0 hover:bg-slate-50/70 dark:hover:bg-slate-800/30 rounded-lg px-1 -mx-1 transition-colors text-left cursor-pointer"
+                    >
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: g.color }}
+                          />
+                          <span className="text-[14.5px] font-semibold text-slate-900 dark:text-white truncate leading-tight">
+                            {g.name}
+                          </span>
+                          <span className="font-num text-[13px] text-slate-400 shrink-0 leading-tight">
+                            {g.pct.toFixed(1)}%
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="font-num text-[14.5px] font-bold text-slate-900 dark:text-white leading-tight">
+                            {fmtInt(g.sum)}
+                          </span>
+                          <ChevronDown
+                            className={`w-4 h-4 text-slate-400 transition-transform ${
+                              !isCollapsed ? 'rotate-180' : ''
+                            }`}
+                          />
+                        </div>
+                      </div>
+                      <div className="h-1 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                        <div
+                          className="h-full rounded-full"
+                          style={{
+                            width: `${g.sum > 0 ? Math.max(3, g.pct) : 0}%`,
+                            backgroundColor: g.color,
+                          }}
+                        />
+                      </div>
+                    </button>
+
+                    {!isCollapsed && (
+                      <div className="mb-1.5 rounded-xl bg-slate-50/80 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800/60 overflow-hidden">
+                        {g.items.map((item) => (
+                          <div
+                            key={item.id}
+                            className="px-3 py-1.5 flex items-center justify-between gap-2.5"
+                          >
+                            <div className="min-w-0">
+                              <div className="text-[13.5px] font-semibold text-slate-800 dark:text-slate-100 truncate leading-tight">
+                                {item.name}
+                              </div>
+                              {item.users && item.users.length > 0 && (
+                                <div className="text-[12.5px] text-slate-500 dark:text-slate-400 flex flex-wrap gap-x-2.5 leading-tight mt-0.5">
+                                  {item.users.map((ub) => (
+                                    <span key={ub.userId}>
+                                      {ub.userName}:{' '}
+                                      <span className="font-num font-semibold">
+                                        {fmtInt(ub.sum)}
+                                      </span>
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                              {item.subtitle && (
+                                <div className="text-[12.5px] text-slate-500 dark:text-slate-400 truncate leading-tight mt-0.5">
+                                  {item.subtitle}
+                                </div>
+                              )}
+                            </div>
+                            <span className="font-num text-[13.5px] font-bold text-slate-800 dark:text-slate-200 shrink-0 leading-tight">
+                              {fmtInt(item.sum)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
-                  <div className="h-1 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                    <div
-                      className="h-full rounded-full"
-                      style={{
-                        width: `${g.sum > 0 ? Math.max(3, g.pct) : 0}%`,
-                        backgroundColor: g.color,
-                      }}
-                    />
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -1207,6 +1357,11 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                   totalColorClass="text-[#2563EB] dark:text-[#60A5FA]"
                   groups={thuData.groups}
                   emptyText="Chưa có khoản thu"
+                  expandPrefix="flow_thu_"
+                  expanded={expanded}
+                  onToggleExpand={(key, nextOpen) =>
+                    setExpanded((prev) => ({ ...prev, [key]: nextOpen }))
+                  }
                 />
                 <FlowDonutCard
                   title="Tổng chi"
@@ -1214,6 +1369,11 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                   totalColorClass="text-[#E53935] dark:text-[#FF6B6B]"
                   groups={chiData.groups}
                   emptyText="Chưa có khoản chi"
+                  expandPrefix="flow_chi_"
+                  expanded={expanded}
+                  onToggleExpand={(key, nextOpen) =>
+                    setExpanded((prev) => ({ ...prev, [key]: nextOpen }))
+                  }
                 />
               </div>
             </div>
