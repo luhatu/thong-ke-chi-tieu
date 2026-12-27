@@ -400,7 +400,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       return;
     }
     if (!acc) {
-      setErr('Chưa có tài khoản. Vào mục Khác để tạo tài khoản.');
+      setErr('Chưa có tài khoản. Vào mục Cài đặt để tạo tài khoản.');
       return;
     }
     if (mode === 'chuyen') {
@@ -464,7 +464,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     }
 
     if (!dm) {
-      setErr('Chưa có danh mục. Vào mục Khác để tạo.');
+      setErr('Chưa có danh mục. Vào mục Cài đặt để tạo.');
       return;
     }
 

@@ -795,8 +795,8 @@ function AppInner() {
   }[] = [
     { id: 'trans', label: 'Sổ', icon: BookOpen },
     { id: 'stats', label: 'Biểu đồ', icon: BarChart3 },
-    { id: 'accounts', label: 'Tài khoản', icon: Wallet, badge: pendingCnCount },
-    { id: 'more', label: 'Khác', icon: Settings },
+    { id: 'accounts', label: 'Chốt số', icon: Wallet, badge: pendingCnCount },
+    { id: 'more', label: 'Cài đặt', icon: Settings },
   ];
 
   return (
@@ -1049,7 +1049,7 @@ function AppInner() {
                 key={item.id}
                 type="button"
                 onClick={() => setTab(item.id)}
-                className={`relative flex flex-col items-center justify-center gap-1 cursor-pointer ${
+                className={`relative min-w-0 px-0.5 flex flex-col items-center justify-center gap-1 cursor-pointer ${
                   active
                     ? 'text-[#EF5350]'
                     : 'text-slate-500 dark:text-slate-400'
@@ -1063,7 +1063,7 @@ function AppInner() {
                     </span>
                   )}
                 </div>
-                <span className="text-[13px] font-semibold tracking-tight">
+                <span className="text-[12px] sm:text-[13px] font-semibold tracking-tight whitespace-nowrap truncate max-w-full leading-tight">
                   {item.label}
                 </span>
               </button>
