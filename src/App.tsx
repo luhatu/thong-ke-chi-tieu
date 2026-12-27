@@ -795,7 +795,7 @@ function AppInner() {
   }[] = [
     { id: 'trans', label: 'Sổ', icon: BookOpen },
     { id: 'stats', label: 'Biểu đồ', icon: BarChart3 },
-    { id: 'accounts', label: 'Tài sản', icon: Wallet, badge: pendingCnCount },
+    { id: 'accounts', label: 'Tài khoản', icon: Wallet, badge: pendingCnCount },
     { id: 'more', label: 'Khác', icon: Settings },
   ];
 

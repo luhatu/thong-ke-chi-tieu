@@ -6,8 +6,11 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Coffee,
   Copy,
+  Fuel,
   Trash2,
+  Utensils,
   X,
 } from 'lucide-react';
 import { BootData, DraftPreset, QueueItem, Transaction } from '../types';
@@ -1355,15 +1358,54 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
 
               {/* Row 5: Note */}
               <div className="flex items-center justify-between gap-2 py-1.5 border-b border-slate-100 dark:border-slate-800">
-                <span className="text-[13px] font-medium text-slate-500 w-20 sm:w-24 shrink-0">
-                  Ghi chú
-                </span>
+                <div
+                  className={`flex items-center gap-1.5 shrink-0 ${
+                    !editingTx && mode === 'chi' ? '' : 'w-20 sm:w-24'
+                  }`}
+                >
+                  <span className="text-[13px] font-medium text-slate-500 shrink-0">
+                    Ghi chú
+                  </span>
+                  {!editingTx && mode === 'chi' && (
+                    <div className="flex items-center gap-1 shrink-0">
+                      {(
+                        [
+                          ['Ăn uống', Utensils],
+                          ['Café', Coffee],
+                          ['Đổ xăng', Fuel],
+                        ] as const
+                      ).map(([label, Icon]) => {
+                        const active = note.trim() === label;
+                        return (
+                          <button
+                            key={label}
+                            type="button"
+                            onClick={() => setNote(label)}
+                            title={label}
+                            aria-label={label}
+                            className={`w-7 h-7 rounded-lg border flex items-center justify-center transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
+                                : 'bg-slate-50 dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:text-slate-800 dark:hover:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600'
+                            }`}
+                          >
+                            <Icon className="w-3.5 h-3.5" />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
                 <input
                   type="text"
                   maxLength={200}
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
-                  placeholder="Thêm ghi chú (tùy chọn)..."
+                  placeholder={
+                    !editingTx && mode === 'chi'
+                      ? 'Tùy chọn...'
+                      : 'Thêm ghi chú (tùy chọn)...'
+                  }
                   className="flex-1 min-w-0 w-full text-right text-[14px] text-slate-900 dark:text-slate-100 bg-transparent focus:outline-none placeholder:text-slate-400"
                 />
               </div>
