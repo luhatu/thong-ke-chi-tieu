@@ -50,10 +50,23 @@ if (inlinedScripts.length) {
   html = html.replace('</body>', () => `${inlinedScripts.join('\n')}\n  </body>`);
 }
 
+const exportedAssets = [
+  'config.js',
+  'icon.png',
+  'icon-192.png',
+  'apple-touch-icon.png',
+  'favicon.svg',
+  'favicon-32x32.png',
+  'favicon-16x16.png',
+  'og-image.png',
+  'manifest.webmanifest',
+  'Code.gs',
+];
+
 for (const outDir of outDirs) {
   fs.mkdirSync(outDir, { recursive: true });
   fs.writeFileSync(path.join(outDir, 'index.html'), html, 'utf8');
-  for (const asset of ['config.js', 'icon.png', 'Code.gs']) {
+  for (const asset of exportedAssets) {
     const srcPath = path.join(root, 'public', asset);
     if (fs.existsSync(srcPath)) {
       fs.copyFileSync(srcPath, path.join(outDir, asset));
@@ -62,5 +75,5 @@ for (const outDir of outDirs) {
 }
 
 console.log(
-  'Exported ready-to-upload GitHub Pages bundle to /github-pages and /docs (index.html, config.js, icon.png)'
+  `Exported ready-to-upload GitHub Pages bundle to /github-pages and /docs (${exportedAssets.join(', ')})`
 );
